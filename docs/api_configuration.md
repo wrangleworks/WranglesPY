@@ -35,6 +35,8 @@ For SerpAPI, `public_parameters` opts declared fields into the exported schema. 
 
 ## What the configuration owns
 
+The [outbound API operation inventory](api_operation_inventory.md) traces product features and GitHub tests to their provider requests and credential sources.
+
 | Owner | Responsibility |
 | --- | --- |
 | Provider and API | Identify an implemented interface and its parameter schema. A model is optional. When models exist, record lifecycle, capabilities and tuning for each eligible choice. |
