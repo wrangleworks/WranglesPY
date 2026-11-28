@@ -9,8 +9,9 @@ from referencing import Registry
 
 # These names belong to authentication, transport, the operation, or run context.
 # They may never arrive through free-form provider parameters or a public schema.
-RESERVED = frozenset({
-    "api_key", "apikey", "key_id", "authorization", "headers", "auth", "credentials", "token",
+BINDING_METADATA = frozenset({"key_id", "credential_sources"})
+RESERVED = BINDING_METADATA | frozenset({
+    "api_key", "apikey", "authorization", "headers", "auth", "credentials", "token",
     "caller", "context", "metadata", "correlation_id", "provider", "model", "routed_via",
     "client", "client_config", "endpoint", "url", "prompt", "instructions",
     "threads", "timeout", "retries", "cache", "include_raw_response", "search_mode",

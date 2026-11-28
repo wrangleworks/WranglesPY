@@ -195,10 +195,12 @@ providers:
     # Reserved for a future adapter; no runtime support is implied.
     models: {}
 
+# credential_sources names the provisioning policy by key owner. The runtime supplies the key.
 operations:
   ai.choose:
     provider: typesafe
     protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -213,6 +215,7 @@ operations:
   ai.score:
     provider: typesafe
     protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -227,6 +230,7 @@ operations:
   ai.true_false:
     provider: typesafe
     protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -242,8 +246,12 @@ operations:
     actions:
       run:
         compatible_apis:
-          - {provider: typesafe, api: systemone}
-          - {provider: openrouter, api: decisions}
+          - provider: typesafe
+            api: systemone
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+          - provider: openrouter
+            api: decisions
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
         defaults:
           decimals: 2
           default_concurrency: 10
@@ -259,7 +267,10 @@ operations:
   search.ai_mode:
     actions:
       run:
-        compatible_apis: [{provider: serpapi, api: google_ai_mode}]
+        compatible_apis:
+          - provider: serpapi
+            api: google_ai_mode
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
         fixed_query: {output: md}
         defaults: {include_raw_response: false, default_concurrency: 10}
   # Backend services own these actions. A deployment can bind a caller and
@@ -267,14 +278,21 @@ operations:
   lookup.semantic:
     actions:
       edit:
-        compatible_apis: [{provider: openai, api: embeddings}]
+        compatible_apis:
+          - provider: openai
+            api: embeddings
+            credential_sources: {service: aws_secrets_manager}
   notes:
     actions:
       summarize:
-        compatible_apis: [{provider: openai, api: responses}]
+        compatible_apis:
+          - provider: openai
+            api: responses
+            credential_sources: {service: aws_secrets_manager}
   extract.ai:
     provider: openai
     protocol: responses
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 32
       request_timeout_seconds: 12
@@ -300,6 +318,7 @@ operations:
   generate.ai:
     provider: openai
     protocol: responses
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 20
       request_timeout_seconds: 90
@@ -309,6 +328,7 @@ operations:
   embeddings:
     provider: openai
     protocol: embeddings
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -318,6 +338,7 @@ operations:
   search.retrieve_link_content:
     provider: google
     protocol: generate_content
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       api_version: v1beta
       default_concurrency: 10
@@ -326,6 +347,7 @@ operations:
   huggingface:
     provider: huggingface
     protocol: hf_inference
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     requires_model: true
     defaults:
       request_timeout_seconds: 30

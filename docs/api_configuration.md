@@ -36,6 +36,24 @@ The artifact also identifies the Python package version, configuration source an
 
 For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the Catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and catalog tests](../tests/test_api_catalog.py)
 
+### Credential Provisioning Policy
+
+Choose the store according to who owns and rotates the provider key. The same wrangle can run in a customer recipe, a WrangleWorks service or a test job.
+
+| Provider key owner | Provisioning policy |
+| --- | --- |
+| Customer | Use **Wrangles Secrets** for customer-managed credentials, usually for a custom wrangle or recipe. The Account Portal manages closed Secrets stored encrypted in PostgreSQL. The runtime resolves the applicable user, organization or saved-model mapping. [Portal contract][portal-secrets] · [PostgreSQL storage][postgres-secrets] |
+| WrangleWorks | **AWS Secrets Manager** is the preferred store for services and their automated test workloads. The owning deployment supplies the key to the client, for example through an environment variable. A shared company key used by a service-owned recipe, such as Notes Writer, follows this policy too. |
+| Existing GitHub Actions secrets | **Deprecated for provider keys.** Migrate existing copies in the owning repository. For a job that calls a provider directly, use GitHub OIDC and an AWS role scoped to the designated test secret. A job calling a hosted service uses that service’s credential resolution. [WranglesPY test migration][test-key-migration] |
+
+In the v4 Registry, `credential_sources` accepts `customer: wrangles_secrets` and `service: aws_secrets_manager`. An action declares the applicable owners on each `compatible_apis` binding, including the intermediary for a routed model. An operation still using `provider` and `protocol` declares them alongside those fields. Each owner describes a distinct use of the binding. The order has no effect on runtime lookup.
+
+The field records policy. The inventory records the observed deployment and any migration still needed. Direct Python callers can continue supplying keys through the existing arguments or environment. Earlier v4 replacement files can omit `credential_sources`. The public Catalog exposes only a verified `key_id` for a fixed binding. Secret values, masks, store paths and deployment references belong outside both files. [Provisioning review](api_operation_inventory.md#credential-provisioning-review)
+
+[portal-secrets]: https://github.com/wrangleworks/API-Core/blob/aa9ef4dded740cc30c4c4bfb4c7b6ef6ee543460/src/routes/user.py#L229-L242
+[postgres-secrets]: https://github.com/wrangleworks/API-Core/blob/aa9ef4dded740cc30c4c4bfb4c7b6ef6ee543460/src/db/wrangles.py#L1557-L1608
+[test-key-migration]: https://github.com/wrangleworks/WranglesPY/issues/1301
+
 ### Backend Actions and Fixed Key IDs
 
 The Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged Python Catalog lists only the two `run` operations above. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
@@ -50,6 +68,7 @@ operations:
         compatible_apis:
           - provider: openai
             api: embeddings
+            credential_sources: {service: aws_secrets_manager}
             key_id: key_example_dev
 callers:
   wranglespy:
@@ -60,7 +79,7 @@ callers:
             default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
 ```
 
-The Catalog puts `"key_id": "key_example_dev"` on the matching entry in `edit.choices`. For a routed model, the binding follows the intermediary providing the API. `key_id` is read-only billing metadata. Omit it for caller-supplied keys and until the provider-issued ID for a fixed key is verified. The backend obtains the secret through its existing credential mechanism. [Operation inventory](api_operation_inventory.md#semantic-lookup-classify-and-map-headings)
+The Catalog puts `"key_id": "key_example_dev"` on the matching entry in `edit.choices`. For a routed model, the binding follows the intermediary providing the API. `key_id` is read-only billing metadata. Before declaring it, the owning service verifies that the deployment consistently uses that key for the choice and that the provider bills its public ID. A binding that also accepts a customer key must omit it. [Operation inventory](api_operation_inventory.md#semantic-lookup-classify-and-map-headings)
 
 ## What the Configuration Owns
 

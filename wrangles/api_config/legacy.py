@@ -12,6 +12,9 @@ def as_v2(config):
     migrated = INTERFACES if config["version"] == 4 else (DECISIONS, SEARCH)
     operations = {key: deepcopy(value) for key, value in config["operations"].items()
                   if key not in migrated}
+    if config["version"] == 4:
+        for operation in operations.values():
+            operation.pop("credential_sources", None)
     providers = {}
     for name, data in config["providers"].items():
         if name == "serpapi":

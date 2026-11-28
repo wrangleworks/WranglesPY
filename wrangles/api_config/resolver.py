@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .. import ai_config
-from .parameters import RESERVED, check_schema, validate_parameters
+from .parameters import BINDING_METADATA, RESERVED, check_schema, validate_parameters
 from .structure import INTERFACES, validate_structure
 
 
@@ -20,6 +20,7 @@ ACTION = "run"
 LEGACY_RUN = "wrangle.execute"
 DECISIONS = "ai.decisions"
 SEARCH = "search.ai_mode"
+SERVICE_ACTIONS = {("lookup.semantic", "edit"), ("notes", "summarize")}
 CONTROLS = {
     DECISIONS: {"default_concurrency", "request_timeout_seconds", "retries", "cache", "decimals"},
     SEARCH: {"default_concurrency", "include_raw_response"},
@@ -102,6 +103,11 @@ def choices(config, operation, policy, action=ACTION):
     seen = set()
     for reference in policy["compatible_apis"]:
         transport, api = reference["provider"], reference["api"]
+        if "customer" in reference.get("credential_sources", {}):
+            if (operation, action) in SERVICE_ACTIONS:
+                raise ValueError(f"{operation}/{action} requires service-managed credential_sources.")
+            if "key_id" in reference:
+                raise ValueError("A fixed key_id cannot identify a customer-managed credential.")
         if (transport, api) in seen:
             raise ValueError(f"Duplicate provider/API binding for {operation}: {transport}/{api}.")
         seen.add((transport, api))
@@ -210,8 +216,8 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial, leg
         params = {}
     else:
         _apply(params, parameters, provenance, "explicit", "parameters.")
-    if any(key.lower() == "key_id" for key in settings):
-        raise ValueError("key_id belongs on the provider/API binding, outside defaults.")
+    if BINDING_METADATA.intersection(key.lower() for key in settings):
+        raise ValueError("key_id and credential_sources belong on the provider/API binding, outside defaults.")
     if RESERVED.intersection(k.lower() for k in params):
         raise ValueError("Reserved runtime, authentication or structural field in API parameters.")
     for schema in schemas:
@@ -272,8 +278,8 @@ def validate_config(config):
     for name, provider in config["providers"].items():
         for api_name, api in provider.get("apis", {}).items():
             checked_endpoint(api["endpoint"], name)
-            if any(key.lower() == "key_id" for key in api.get("fixed_query", {})):
-                raise ValueError("key_id is billing metadata and cannot be a fixed query parameter.")
+            if BINDING_METADATA.intersection(key.lower() for key in api.get("fixed_query", {})):
+                raise ValueError("key_id and credential_sources cannot be fixed query parameters.")
             if name == "serpapi" and api.get("fixed_query", {}).get("engine") != api_name:
                 raise ValueError("Each SerpAPI API must fix its own engine identifier.")
             if (name, api_name) in INTERFACES[DECISIONS][ACTION] and (api.get("public_parameters") or api.get("fixed_query")):
@@ -300,8 +306,8 @@ def validate_config(config):
                 for action, policy in definition["actions"].items():
                     if not choices(config, operation, policy, action):
                         raise ValueError(f"No provider choices for {operation}/{action}.")
-                    if any(key.lower() == "key_id" for key in policy.get("fixed_query", {})):
-                        raise ValueError("key_id is billing metadata and cannot be a fixed query parameter.")
+                    if BINDING_METADATA.intersection(key.lower() for key in policy.get("fixed_query", {})):
+                        raise ValueError("key_id and credential_sources cannot be fixed query parameters.")
                     if "parameter_schema" in policy:
                         check_schema(policy["parameter_schema"])
     for caller, settings in config["callers"].items():

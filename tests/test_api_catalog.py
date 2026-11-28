@@ -345,10 +345,75 @@ def test_service_actions_export_only_verified_bindings_for_the_selected_environm
     assert "key_id" not in json.dumps(api_config.export_catalog(snapshot))
 
 
+def test_packaged_registry_declares_provisioning_for_every_provider_binding():
+    snapshot = api_config.load_snapshot()
+    service = {"service": "aws_secrets_manager"}
+    shared = {**service, "customer": "wrangles_secrets"}
+    for operation, entry in snapshot.config["operations"].items():
+        if "actions" not in entry:
+            assert entry["credential_sources"] == shared, operation
+            continue
+        for name, policy in entry["actions"].items():
+            service_only = (operation, name) in {("lookup.semantic", "edit"), ("notes", "summarize")}
+            for binding in policy["compatible_apis"]:
+                assert binding["credential_sources"] == (service if service_only else shared), (operation, name)
+    assert "credential_sources" not in json.dumps(api_config.export_catalog(snapshot))
+    assert "credential_sources" not in json.dumps(ai_config.load())
+
+
+@pytest.mark.parametrize("operation", ["extract.ai", SEARCH])
+@pytest.mark.parametrize("sources", [
+    {}, {"service": "github_secrets"}, {"service": "wrangles_secrets"},
+    {"customer": "aws_secrets_manager"}, {"service": "aws_secrets_manager", "secret_ref": "example"},
+])
+def test_reject_invalid_credential_sources(replace, operation, sources):
+    config = api_config.load_snapshot().config
+    entry = config["operations"][operation]
+    binding = entry["actions"]["run"]["compatible_apis"][0] if operation == SEARCH else entry
+    binding["credential_sources"] = sources
+    replace(config)
+    with pytest.raises(ValueError, match="credential_sources"):
+        api_config.load_snapshot()
+
+
+def test_service_owned_action_rejects_customer_key_without_caller_selection(replace):
+    config = api_config.load_snapshot().config
+    binding = config["operations"]["notes"]["actions"]["summarize"]["compatible_apis"][0]
+    binding["credential_sources"]["customer"] = "wrangles_secrets"
+    replace(config)
+    with pytest.raises(ValueError, match="service-managed"):
+        api_config.load_snapshot()
+
+
+@pytest.mark.parametrize("operation", ["extract.ai", "notes"])
+def test_provisioning_cannot_be_supplied_in_runtime_defaults(replace, operation):
+    config = api_config.load_snapshot().config
+    entry = config["operations"][operation]
+    policy = entry["actions"]["summarize"] if operation == "notes" else entry
+    policy.setdefault("defaults", {}).setdefault("parameters", {})["credential_sources"] = {"service": "github_secrets"}
+    replace(config)
+    with pytest.raises(ValueError, match="defaults"):
+        api_config.load_snapshot()
+
+
+def test_fixed_key_id_requires_a_single_service_credential_when_sources_are_declared(replace):
+    config = api_config.load_snapshot().config
+    binding = config["operations"][SEARCH]["actions"]["run"]["compatible_apis"][0]
+    binding["key_id"] = "example-billing-id"
+    replace(config)
+    with pytest.raises(ValueError, match="fixed key_id"):
+        api_config.export_catalog()
+    # Earlier v4 files could already describe a fixed key without naming its store.
+    del binding["credential_sources"]
+    replace(config)
+    assert action(api_config.export_catalog(), SEARCH)["choices"][0]["key_id"] == "example-billing-id"
+
+
 def test_key_id_is_metadata_only_on_the_matching_transport_choice(replace, network):
     config = api_config.load_snapshot().config
     routes = config["operations"][DECISIONS]["actions"]["run"]["compatible_apis"]
     router = next(route for route in routes if route["provider"] == "openrouter")
+    router["credential_sources"] = {"service": "aws_secrets_manager"}
     router["key_id"] = "example-router-billing-id"
     replace(config)
     cell = action(api_config.export_catalog(), DECISIONS)
@@ -360,6 +425,8 @@ def test_key_id_is_metadata_only_on_the_matching_transport_choice(replace, netwo
     assert set(network[0][1]) == {"state", "questions", "model"}
     with pytest.raises(ValueError, match="Reserved"):
         wrangles.search.ai_mode("part", key_id="cannot-override")
+    with pytest.raises(ValueError, match="Reserved"):
+        wrangles.search.ai_mode("part", credential_sources={"service": "aws_secrets_manager"})
     assert len(network) == 1
 
 
@@ -400,8 +467,12 @@ def test_v3_replacement_uses_its_own_run_policy_and_exports_current_catalog(repl
     config["version"] = 3
     for name in ("notes", "lookup.semantic"):
         del config["operations"][name]
+    for entry in config["operations"].values():
+        entry.pop("credential_sources", None)
     callers = config["callers"]["wranglespy"]["operations"]
     for op in (DECISIONS, SEARCH):
+        for binding in config["operations"][op]["actions"]["run"]["compatible_apis"]:
+            del binding["credential_sources"]
         for section in (config["operations"], callers):
             actions = section[op]["actions"]
             actions["wrangle.execute"] = actions.pop("run")
