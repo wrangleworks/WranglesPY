@@ -9,12 +9,20 @@ from tempfile import NamedTemporaryFile
 
 from .. import ai_config
 from .parameters import public_schema
-from .resolver import _effective, _members, _default, choices, load_snapshot
+from .resolver import ACTION, LEGACY_RUN, _effective, _members, _default, choices, load_snapshot
+
+
+CATALOG_VERSION = 2
 
 
 def _public_choice(config, choice, cell, policy):
     resolved = _effective(config, choice, cell, policy, {}, {}, True)
     item = choice.selection()
+    for binding in policy["compatible_apis"]:
+        if (binding["provider"], binding["api"]) == (choice.transport, choice.api):
+            if "key_id" in binding:
+                item["key_id"] = binding["key_id"]
+            break
     if choice.status:
         item["status"] = choice.status
     item["defaults"] = {key: resolved.defaults[key] for key in (
@@ -49,13 +57,13 @@ def export_catalog(snapshot=None):
             operations[operation] = {"actions": actions}
             for action in definition["actions"]:
                 cell, policy = _members(config, operation, name, action)
-                options = choices(config, operation, policy)
+                options = choices(config, operation, policy, action)
                 entry = {"choices": [_public_choice(config, option, cell, policy) for option in options
                                      if option.status != "retired"]}
                 if "default_selection" in cell:
                     entry["default_selection"] = _default(options, cell["default_selection"]).selection()
-                actions[action] = entry
-    return {"schema_version": 1, "package_version": version("wrangles"),
+                actions[ACTION if action == LEGACY_RUN else action] = entry
+    return {"schema_version": CATALOG_VERSION, "package_version": version("wrangles"),
             "configuration": {"source": snap.source, "version": snap.version, "revision": snap.revision},
             "callers": callers}
 
@@ -74,7 +82,7 @@ def main():
         print(contents, end="")
         return
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    target = args.output_dir / f"api-catalog-v1-{catalog['package_version']}-{snap.source}-{snap.revision}.json"
+    target = args.output_dir / f"api-catalog-v{catalog['schema_version']}-{catalog['package_version']}-{snap.source}-{snap.revision}.json"
     data = contents.encode("utf-8")
     temp = NamedTemporaryFile(dir=target.parent, delete=False)
     path = Path(temp.name)

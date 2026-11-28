@@ -2,11 +2,11 @@
 
 **Review snapshot · November 28, 2026.** This inventory traces Wrangles operations and GitHub tests to the code that sends each provider request and selects its credential. It covers AI inference, search, embeddings and translation.
 
-The **External API Registry** is the YAML we maintain. The copy shipped with WranglesPY defines **10** operations. The **External API Catalog** is the JSON generated from that Registry. It lists available choices and defaults by caller, operation and action. Today it lists **`ai.decisions` (alias: `ai.answers`)** and **`search.ai_mode`** for the `PY` caller. This inventory also traces provider calls beyond those two operations. [Registry operations][py-config] · [Caller selections][py-callers] · [Catalog design](api_configuration.md)
+The **External API Registry** is the YAML we maintain. The packaged v4 Registry defines **12** operations, including policies for lookup edits and Notes summaries. The **External API Catalog** is the JSON generated from that Registry. It lists available choices and defaults by caller, operation and action. The packaged Catalog lists **`ai.decisions` (alias: `ai.answers`)** and **`search.ai_mode`** for the `PY` caller. This inventory also traces provider calls beyond those two operations. [Registry operations][py-config] · [Caller selections][py-callers] · [Catalog design](api_configuration.md)
 
 An editor can read the Catalog when it needs to display choices, for example when someone opens a saved wrangle for editing. At run time, the two pilot operations resolve their settings directly from a Registry snapshot. For `search.ai_mode`, WranglesPY passes the resolved settings to its SerpAPI client, which sends the search request. The run works independently of the generated JSON. [Registry lookup][run-resolution] · [Search run][run-search] · [External request][serp-ai]
 
-Credential names below identify where an application, backend or job gets a key. A provider-issued public `key_id` identifies the billed credential. Two jobs can use the same variable name for different keys, or share one key across several operations. The deployed key IDs in this inventory still need billing verification. [OpenAI cost dimensions][costs]
+Credential names below identify where an application, backend or job gets a key. A provider-issued public `key_id` can be declared on a fixed operation/action’s provider/API binding and exported as choice metadata. Two jobs can use the same variable name for different keys, or share one key across several operations. The deployed key IDs in this inventory still need billing verification. [OpenAI cost dimensions][costs]
 
 ## Terms Used in This Inventory
 
@@ -20,7 +20,7 @@ The caller is the Wrangles product where an operation originates. Its choices an
 | `PY` | `wranglespy` | A direct WranglesPY call or a recipe launched directly from Python, including from a Python IDE. |
 | `Web` | `wranglesweb` | A wrangle or recipe started in WranglesWeb. |
 
-The shipped v3 Registry schema and generated Catalog currently support only `PY`. The `XL` and `Web` IDs are defined for their planned integrations. Under the design, a recipe started in XL keeps `XL` when WranglesJS submits it and Lambda-Recipes runs it in Python. [Pilot caller schema][caller-schema] · [Caller propagation](api_configuration.md#resolution)
+The v4 Registry schema and generated Catalog currently support only `PY`. The `XL` and `Web` IDs are defined for their planned integrations. Under the design, a recipe started in XL keeps `XL` when WranglesJS submits it and Lambda-Recipes runs it in Python. [Pilot caller schema][caller-schema] · [Caller propagation](api_configuration.md#resolution)
 
 GitHub Actions identifies a test workload. WranglesJS is the JavaScript SDK used by XL and Web. Lambda-Recipes and hosted Rai are backends. For legacy requests, the plan proposes recording a missing origin separately from the Caller enum. [Caller plan][caller-plan] · [GitHub test workloads](#github-actions-test-operations)
 
@@ -36,7 +36,7 @@ The action names the work the caller requests. Wrangle services usually use `run
 
 The first column pairs the caller’s action with a wrangle name or a product feature such as Notes or Map Headings. Other columns identify the request kind, training connector or test workload where relevant.
 
-The Python pilot uses the literal key `wrangle.execute` for `run` in both the Registry YAML and Catalog JSON. The earlier design terms `definition.save` and `index.build` both map to `edit` in this inventory. The `summarize` action is documented here for review ahead of any Registry change. [Pilot action keys][py-callers] · [Original design decisions][caller-plan]
+Registry v4 and Catalog v2 use `run`, `edit` and `summarize` as action keys. A v3 replacement can still use `wrangle.execute` for `run`. The earlier design terms `definition.save` and `index.build` both map to `edit`. Notes uses the operation ID `notes` and action `summarize` for all three request kinds. [Registry and Catalog guide](api_configuration.md#backend-actions-and-fixed-key-ids) · [Delivery plan][caller-plan]
 
 ### Other Terms
 
@@ -153,17 +153,17 @@ The inspected Lookup-DIY serving jobs list a key but select only CORS preflight 
 - **Broader organization usage.** Product Research has a separate SerpAPI client and the PDF project passes document text from Google Document AI to OpenAI Chat Completions. Their source establishes provider use independently of the stock Wrangles operations above. Customer-specific classifiers, arbitrary recipe HTTP/connectors and provider billing collectors have their own destinations and credentials. Their traffic cannot be assigned to a stock operation from the provider name alone. [Product Research search][research-search] · [PDF extraction][pdf] · [Billing collector][costs]
 - **For the joint review.** Confirm deployment-specific public key IDs for lookup training and serving, Classify training and serving, heading suggestions, Notes, Rai, the DeepL fallback and live CI. Check which billed IDs are shared and whether CI-triggered backend calls can be distinguished. Record the environment and evidence for each confirmed ID. The inventory and the two backend retirement issues establish source paths and intent. A matching cost record can confirm the billed ID even when multiple operations use the same model.
 
-[py-config]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/ai_defaults.yml#L193-L317
+[py-config]: ../wrangles/ai_defaults.yml
 [extract-model-fields]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/extract.py#L198-L205
 [extract-save]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/connectors/train.py#L180-L196
 [public-choice]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/api_config/resolver.py#L45-L59
-[catalog-export]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/api_config/catalog.py#L14-L34
-[run-resolution]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/api_config/resolver.py#L225-L244
+[catalog-export]: ../wrangles/api_config/catalog.py
+[run-resolution]: ../wrangles/api_config/resolver.py
 [run-search]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/search/__init__.py#L52-L70
 [gemini-model-arg]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/search/__init__.py#L119-L136
-[py-callers]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/ai_defaults.yml#L319-L329
+[py-callers]: ../wrangles/ai_defaults.yml
 [caller-plan]: https://github.com/wrangleworks/WranglesPY/issues/1206
-[caller-schema]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/api_config/structure.py#L43-L50
+[caller-schema]: ../wrangles/api_config/structure.py
 [costs]: https://github.com/wrangleworks/System-Recipes/blob/0011208a2563cd8eaf6c5e5da3989d6785bc6263/recipes/provider_usage_costs/docs/technical.md#L41-L54
 [py-extract]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/extract.py#L239-L269
 [py-web-tool]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/extract.py#L103-L120

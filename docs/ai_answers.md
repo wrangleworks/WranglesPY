@@ -566,7 +566,7 @@ results from being shared across different requests or credentials. Secrets
 and raw prompts are not written into cache keys or logs. Cache logging is
 disabled by default for these wrangles.
 
-In the packaged v3 configuration, `ai.decisions` and `ai.answers` select
+In the packaged v4 Registry, `ai.decisions` (alias: `ai.answers`) selects
 TypeSafe Jev through System One. Select `provider: microsoft` on either
 composite name to reach Microsoft Decision-1 through OpenRouter Decisions.
 All four wrangles also accept `provider: openrouter`. Both composite names
@@ -574,6 +574,6 @@ retain the existing `ai.answers` cache identity.
 
 Version-1 configurations use packaged decision defaults. A version-2 replacement
 uses its own `operations.ai.answers`, model roles and endpoint names, including
-the historical `openrouter.endpoints.systemone`. In v3 the selection lives under
-`callers.wranglespy.operations.ai.decisions.actions.wrangle.execute`.
+the historical `openrouter.endpoints.systemone`. The v4 caller selection lives under
+`callers.wranglespy.operations.ai.decisions.actions.run`. V3 replacements still use `wrangle.execute`.
 [Provider settings](ai_configuration.md#provider-settings) · [Caller catalog](api_configuration.md)

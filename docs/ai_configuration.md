@@ -1,7 +1,7 @@
 # AI model configuration
 
-`wrangles/ai_defaults.yml` contains the packaged API configuration. Version 3
-adds caller-owned selections for composite decisions and SerpAPI AI Mode.
+`wrangles/ai_defaults.yml` contains the packaged v4 Registry. Its `run` action
+selects the provider and API for composite decisions and SerpAPI AI Mode.
 Set `WRANGLES_AI_CONFIG` to a complete replacement YAML file to use your own
 configuration. Start from a copy of the packaged file. After changing a loaded
 file, call `wrangles.ai_config.clear_cache()` to reload it.
@@ -9,7 +9,7 @@ file, call `wrangles.ai_config.clear_cache()` to reload it.
 
 ## Providers, models, and operations
 
-The remaining operations follow the version-2 layout. Model entries describe lifecycle,
+Wrangles that use model-owned defaults follow the version-2 layout. Model entries describe lifecycle,
 default roles, model-specific defaults, and known supported parameter values.
 Operation settings hold concurrency, timeouts, caching, and extraction prompts.
 Optional `applications` metadata is a list of non-empty strings,
@@ -133,7 +133,7 @@ assert ai_config.extract_ai() == extraction
 ```
 
 `load()` returns a defensive copy of a v1/v2 replacement or a v2-compatible
-view of a v3 configuration. Existing callers can inspect model roles and legacy
+view of a v3 or v4 Registry. Existing callers can inspect model roles and legacy
 endpoint names through that view. Use `wrangles.api_config.load_snapshot().config`
 for the caller-owned layout. `resolve()` and `extract_ai()` return flat effective policies.
 
@@ -260,7 +260,7 @@ remain available. Typesafe remains the packaged default provider; select
 `provider: openrouter` to use Microsoft Decision as described below. Adding
 another provider to the catalog alone does not implement an adapter for it.
 
-`ai.decisions` and `ai.answers` share the v3 `ai.decisions` caller selection
+`ai.decisions` (alias: `ai.answers`) uses the caller’s `run` selection
 and the existing `ai.answers` cache namespace. Version-2 replacements continue
 to use their configured `operations.ai.answers` and `default_for: [ai.answers]`.
 
@@ -287,7 +287,7 @@ Select `provider: openrouter` on any of the four decision wrangles to use
 An explicit `model` can select another compatible decision model; this adapter
 does not call OpenRouter's chat or text-generation APIs.
 
-The v3 model belongs to Microsoft. Its route names the intermediary, API and
+The Decision-1 model belongs to Microsoft. Its route names the intermediary, API and
 model ID to send on the wire. The endpoint belongs to OpenRouter.
 
 ```yaml
@@ -351,6 +351,6 @@ model explicitly). An older version-2 file does not silently inherit the new
 `ai.*` entries from the packaged catalog. Update it from the packaged catalog
 before calling these operations.
 
-For new replacements, copy the packaged v3 file. AI Mode retains its packaged
-behavior for v1/v2 files. In v3 its caller/action must be present. The
+For new replacements, copy the packaged v4 file. AI Mode retains its packaged
+behavior for v1/v2 files. V3 requires its `wrangle.execute` selection and v4 requires `run`. The
 compatibility API `model_capabilities()` remains available to extraction.

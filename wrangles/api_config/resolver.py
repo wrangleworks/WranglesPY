@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from .. import ai_config
 from .parameters import RESERVED, check_schema, validate_parameters
+from .structure import INTERFACES, validate_structure
 
 
 class _Default(Enum):
@@ -15,12 +16,10 @@ class _Default(Enum):
 
 
 INHERIT = _Default.INHERIT
-ACTION = "wrangle.execute"
+ACTION = "run"
+LEGACY_RUN = "wrangle.execute"
 DECISIONS = "ai.decisions"
 SEARCH = "search.ai_mode"
-# Adapter capabilities, independent of which models or callers select them.
-ADAPTERS = {DECISIONS: {("typesafe", "systemone"), ("openrouter", "decisions")},
-            SEARCH: {("serpapi", "google_ai_mode")}}
 CONTROLS = {
     DECISIONS: {"default_concurrency", "request_timeout_seconds", "retries", "cache", "decimals"},
     SEARCH: {"default_concurrency", "include_raw_response"},
@@ -87,6 +86,8 @@ def load_snapshot(path=None):
 def _members(config, operation, caller, action):
     if operation not in config["operations"]:
         raise ValueError(f"No AI operation {operation!r} is configured.")
+    if config.get("version") == 3 and action == ACTION:
+        action = LEGACY_RUN
     try:
         cell = config["callers"][caller]["operations"][operation]["actions"][action]
         policy = config["operations"][operation]["actions"][action]
@@ -95,11 +96,16 @@ def _members(config, operation, caller, action):
     return cell, policy
 
 
-def choices(config, operation, policy):
+def choices(config, operation, policy, action=ACTION):
     result = []
+    supported = INTERFACES[operation][ACTION if action == LEGACY_RUN else action]
+    seen = set()
     for reference in policy["compatible_apis"]:
         transport, api = reference["provider"], reference["api"]
-        if (transport, api) not in ADAPTERS[operation]:
+        if (transport, api) in seen:
+            raise ValueError(f"Duplicate provider/API binding for {operation}: {transport}/{api}.")
+        seen.add((transport, api))
+        if (transport, api) not in supported:
             raise ValueError(f"Unsupported {operation} interface {transport}/{api}.")
         if api not in config["providers"].get(transport, {}).get("apis", {}):
             raise ValueError(f"Missing API interface {transport}/{api}.")
@@ -197,11 +203,15 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial, leg
         # Preserve the adapter's fixed-field precedence for legacy kwargs.
         for key in ("engine", "q"):
             params.pop(key, None)
-    elif parameters or (params and legacy_model_defaults is None):
-        raise ValueError("Decision requests accept state, questions and the selected model only.")
-    else:
+    elif (choice.transport, choice.api) in INTERFACES[DECISIONS][ACTION]:
+        if parameters or (params and legacy_model_defaults is None):
+            raise ValueError("Decision requests accept state, questions and the selected model only.")
         # Older decision models may carry unused parameter metadata.
         params = {}
+    else:
+        _apply(params, parameters, provenance, "explicit", "parameters.")
+    if any(key.lower() == "key_id" for key in settings):
+        raise ValueError("key_id belongs on the provider/API binding, outside defaults.")
     if RESERVED.intersection(k.lower() for k in params):
         raise ValueError("Reserved runtime, authentication or structural field in API parameters.")
     for schema in schemas:
@@ -226,12 +236,14 @@ def resolve(operation, *, caller="wranglespy", action=ACTION, provider=None, api
             model=None, overrides=None, parameters=None, snapshot=None):
     """Resolve one invocation. Provider parameters and Wrangles controls stay separate."""
     operation = DECISIONS if operation == "ai.answers" else operation
+    if action == LEGACY_RUN:
+        action = ACTION
     snap = snapshot if snapshot is not None else load_snapshot()
     config = snap._config
     cell, policy = _members(config, operation, caller, action)
-    if set(overrides or {}) - CONTROLS[operation]:
+    if set(overrides or {}).difference(CONTROLS.get(operation, ())):
         raise ValueError(f"Unsupported Wrangles override for {operation}.")
-    options = choices(config, operation, policy)
+    options = choices(config, operation, policy, action)
     legacy_defaults = None
     if operation == DECISIONS and snap.version == 2:
         from .legacy import select_decision
@@ -256,14 +268,15 @@ def checked_endpoint(url, provider):
 
 
 def validate_config(config):
-    from .structure import validate_structure
     validate_structure(config)
     for name, provider in config["providers"].items():
         for api_name, api in provider.get("apis", {}).items():
             checked_endpoint(api["endpoint"], name)
+            if any(key.lower() == "key_id" for key in api.get("fixed_query", {})):
+                raise ValueError("key_id is billing metadata and cannot be a fixed query parameter.")
             if name == "serpapi" and api.get("fixed_query", {}).get("engine") != api_name:
                 raise ValueError("Each SerpAPI API must fix its own engine identifier.")
-            if (name, api_name) in ADAPTERS[DECISIONS] and (api.get("public_parameters") or api.get("fixed_query")):
+            if (name, api_name) in INTERFACES[DECISIONS][ACTION] and (api.get("public_parameters") or api.get("fixed_query")):
                 raise ValueError("The Decisions adapter has no public provider parameters or fixed query.")
             if "parameter_schema" in api:
                 check_schema(api["parameter_schema"])
@@ -281,11 +294,21 @@ def validate_config(config):
                 raise ValueError("Model references an unknown direct API.")
             if "parameter_schema" in model:
                 check_schema(model["parameter_schema"])
+    if config["version"] == 4:
+        for operation, definition in config["operations"].items():
+            if operation in INTERFACES:
+                for action, policy in definition["actions"].items():
+                    if not choices(config, operation, policy, action):
+                        raise ValueError(f"No provider choices for {operation}/{action}.")
+                    if any(key.lower() == "key_id" for key in policy.get("fixed_query", {})):
+                        raise ValueError("key_id is billing metadata and cannot be a fixed query parameter.")
+                    if "parameter_schema" in policy:
+                        check_schema(policy["parameter_schema"])
     for caller, settings in config["callers"].items():
         for operation, definition in settings["operations"].items():
             for action in definition["actions"]:
                 cell, policy = _members(config, operation, caller, action)
-                options = choices(config, operation, policy)
+                options = choices(config, operation, policy, action)
                 _default(options, cell["default_selection"])
                 for layer in (policy, cell):
                     if "parameter_schema" in layer:
@@ -294,6 +317,8 @@ def validate_config(config):
                     raise ValueError("The Decisions adapter does not accept fixed query fields.")
                 for choice in options:
                     resolution = _effective(config, choice, cell, policy, {}, {}, True)
+                    if operation not in CONTROLS:
+                        continue
                     required = CONTROLS[operation]
                     if resolution.defaults.keys() - required:
                         raise ValueError(f"Unsupported runtime defaults for {operation}.")

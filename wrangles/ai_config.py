@@ -1,6 +1,6 @@
 """Load and resolve the provider/model catalog in WRANGLES_AI_CONFIG.
 
-Version 3 delegates the two pilot operations to wrangles.api_config. Existing
+Versions 3 and 4 delegate the two pilot operations to wrangles.api_config. Existing
 model-driven callers retain the v2 view and role selection. Version 1 retains
 its original extraction policy and capability overrides.
 """
@@ -241,9 +241,9 @@ def _read_config(path: str) -> tuple:
         raise ValueError(f"AI configuration '{config_path}' is not valid YAML: {exc}") from exc
     _object(config, f"AI configuration '{config_path}'")
     version = config.get("version")
-    if type(version) is not int or version not in {1, 2, 3}:
-        raise ValueError(f"AI configuration '{config_path}' has unsupported version {version!r}; expected 1, 2 or 3.")
-    if version == 3:
+    if type(version) is not int or version not in {1, 2, 3, 4}:
+        raise ValueError(f"AI configuration '{config_path}' has unsupported version {version!r}; expected 1, 2, 3 or 4.")
+    if version in (3, 4):
         from .api_config.legacy import as_v2
         from .api_config.resolver import validate_config
         validate_config(config)
@@ -265,7 +265,7 @@ def _read_config(path: str) -> tuple:
 @_functools.lru_cache(maxsize=4)
 def _load_config_file(path: str) -> dict:
     config, _ = _read_config(path)
-    if config["version"] == 3:
+    if config["version"] in (3, 4):
         from .api_config.legacy import as_v2
         return as_v2(config)
     return config
@@ -278,7 +278,7 @@ def config_path() -> _Path:
 
 
 def load() -> dict:
-    """Return a defensive legacy-compatible view. Use api_config.load_snapshot for v3."""
+    """Return a defensive legacy-compatible view. Use api_config.load_snapshot for the Registry."""
     return _copy.deepcopy(_load_config_file(str(config_path().resolve())))
 
 

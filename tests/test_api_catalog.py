@@ -20,7 +20,7 @@ from wrangles.api_config.catalog import main as generate
 
 DECISIONS = "ai.decisions"
 SEARCH = "search.ai_mode"
-ACTION = "wrangle.execute"
+ACTION = "run"
 MICROSOFT = {"provider": "microsoft", "api": "decisions", "model": "microsoft-decision-1"}
 JEV = {"provider": "typesafe", "api": "systemone", "model": "jev-1.13.0"}
 AI_MODE = {"provider": "serpapi", "api": "google_ai_mode"}
@@ -124,8 +124,8 @@ def test_replacement_changes_default_route_alternative_settings_and_alias_cache(
     action(config, DECISIONS).update(default_selection=MICROSOFT, defaults={"cache": {"enabled": True}, "retries": 0})
     path = replace(config)
     catalog = api_config.export_catalog()
-    assert catalog["configuration"] == {"version": 3, "source": "replacement", "revision": sha256(path.read_bytes()).hexdigest()}
-    assert catalog["schema_version"] == 1 and catalog["package_version"] == version("wrangles")
+    assert catalog["configuration"] == {"version": 4, "source": "replacement", "revision": sha256(path.read_bytes()).hexdigest()}
+    assert catalog["schema_version"] == 2 and catalog["package_version"] == version("wrangles")
     cell = action(catalog, DECISIONS)
     assert cell["default_selection"] == {**MICROSOFT, "routed_via": {"provider": "openrouter", "api": "decisions"}}
     assert [c["defaults"]["request_timeout_seconds"] for c in cell["choices"]] == [12, 4]
@@ -268,6 +268,7 @@ def test_complete_replacement_and_cli_revision_paths(replace, tmp_path, monkeypa
         generate()
         target = Path(capsys.readouterr().out.strip())
         payload = json.loads(target.read_text(encoding="utf-8"))
+        assert target.name.startswith("api-catalog-v2-")
         assert payload["configuration"]["revision"] in target.name
         assert payload["configuration"]["source"] in target.name
         assert (SEARCH in payload["callers"]["wranglespy"]["operations"]) == (args == ["--packaged"])
@@ -297,6 +298,139 @@ def test_snapshot_cannot_be_changed_through_returned_values():
         api_config.resolve(DECISIONS, provider="microsoft", api="systemone")
 
 
+def test_service_actions_export_only_verified_bindings_for_the_selected_environment(tmp_path):
+    snapshot = api_config.load_snapshot()
+    packaged = api_config.export_catalog(snapshot)["callers"]["wranglespy"]["operations"]
+    assert set(packaged) == {DECISIONS, SEARCH}
+    assert all(set(operation["actions"]) == {"run"} for operation in packaged.values())
+    assert "key_id" not in json.dumps(packaged)
+    lookup = {"provider": "openai", "api": "embeddings", "model": "text-embedding-3-small"}
+    notes = {"provider": "openai", "api": "responses", "model": "gpt-6-luna"}
+    for environment in ("dev", "prod"):
+        config = snapshot.config
+        callers = config["callers"]["wranglespy"]["operations"]
+        callers["lookup.semantic"] = {"actions": {"edit": {"default_selection": lookup}}}
+        callers["notes"] = {"actions": {"summarize": {"default_selection": notes}}}
+        key_id = "key_example_" + environment
+        config["operations"]["lookup.semantic"]["actions"]["edit"]["compatible_apis"][0]["key_id"] = key_id
+        path = tmp_path / (environment + ".yml")
+        path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        deployed = api_config.load_snapshot(path)
+        catalog = api_config.export_catalog(deployed)
+        operations = catalog["callers"]["wranglespy"]["operations"]
+        edited = operations["lookup.semantic"]["actions"]["edit"]
+        assert edited["default_selection"] == lookup
+        assert edited["choices"] == [{**lookup, "status": "active", "defaults": {}, "key_id": key_id}]
+        summary = operations["notes"]["actions"]["summarize"]
+        assert summary["default_selection"] == notes
+        assert "key_id" not in summary["choices"][0]
+        assert json.dumps(catalog).count(key_id) == 1
+        assert deployed.revision == sha256(path.read_bytes()).hexdigest()
+        for op, name, selection in (("lookup.semantic", "edit", lookup), ("notes", "summarize", notes)):
+            resolved = api_config.resolve(op, action=name, snapshot=deployed)
+            assert resolved.choice.selection() == selection
+            assert "key_id" not in resolved.parameters and "key_id" not in resolved.defaults
+        with pytest.raises(ValueError, match="Reserved"):
+            api_config.resolve("lookup.semantic", action="edit", snapshot=deployed, parameters={"key_id": "overridden"})
+        assert api_config.resolve(SEARCH, snapshot=deployed).parameters == {}
+    assert "key_id" not in json.dumps(api_config.export_catalog(snapshot))
+
+
+def test_key_id_is_metadata_only_on_the_matching_transport_choice(replace, network):
+    config = api_config.load_snapshot().config
+    routes = config["operations"][DECISIONS]["actions"]["run"]["compatible_apis"]
+    router = next(route for route in routes if route["provider"] == "openrouter")
+    router["key_id"] = "example-router-billing-id"
+    replace(config)
+    cell = action(api_config.export_catalog(), DECISIONS)
+    direct, routed = cell["choices"]
+    assert "key_id" not in direct and "key_id" not in cell["default_selection"]
+    assert routed["provider"] == "microsoft" and routed["key_id"] == router["key_id"]
+    assert "key_id" not in routed["defaults"]
+    wrangles.ai.decisions("part", QUESTIONS, provider="microsoft")
+    assert set(network[0][1]) == {"state", "questions", "model"}
+    with pytest.raises(ValueError, match="Reserved"):
+        wrangles.search.ai_mode("part", key_id="cannot-override")
+    assert len(network) == 1
+
+
+@pytest.mark.parametrize("bad_id", [None, "", 12, "not public", "sk-example", "${SECRET}",
+                                    "OPENAI_API_KEY", "arn:aws:secretsmanager:example"])
+def test_reject_invalid_public_key_id_even_for_unassigned_actions(replace, bad_id):
+    config = api_config.load_snapshot().config
+    binding = config["operations"]["lookup.semantic"]["actions"]["edit"]["compatible_apis"][0]
+    binding["key_id"] = bad_id
+    replace(config)
+    with pytest.raises(ValueError, match="key_id"):
+        api_config.export_catalog()
+
+
+def test_reject_ambiguous_and_misplaced_key_ids(replace):
+    config = api_config.load_snapshot().config
+    policy = config["operations"]["lookup.semantic"]["actions"]["edit"]
+    binding, = policy["compatible_apis"]
+    policy["compatible_apis"].append({**binding, "key_id": "key_example"})
+    replace(config)
+    with pytest.raises(ValueError, match="Duplicate provider/API"):
+        api_config.export_catalog()
+    policy["compatible_apis"].pop()
+    policy["fixed_query"] = {"key_id": "key_example"}
+    replace(config)
+    with pytest.raises(ValueError, match="fixed query"):
+        api_config.export_catalog()
+    del policy["fixed_query"]
+    action(config, SEARCH)["default_selection"]["key_id"] = "key_example"
+    replace(config)
+    with pytest.raises(ValueError, match="default_selection"):
+        api_config.export_catalog()
+
+
+def test_v3_replacement_uses_its_own_run_policy_and_exports_v2_catalog(replace, network):
+    config = api_config.load_snapshot().config
+    config["version"] = 3
+    for name in ("notes", "lookup.semantic"):
+        del config["operations"][name]
+    callers = config["callers"]["wranglespy"]["operations"]
+    for op in (DECISIONS, SEARCH):
+        for section in (config["operations"], callers):
+            actions = section[op]["actions"]
+            actions["wrangle.execute"] = actions.pop("run")
+    del callers[SEARCH]
+    callers[DECISIONS]["actions"]["wrangle.execute"]["default_selection"] = MICROSOFT
+    path = replace(config)
+    source = api_config.load_snapshot()
+    assert source.config == config and source.version == 3
+    catalog = api_config.export_catalog(source)
+    assert catalog["schema_version"] == 2
+    assert catalog["configuration"] == {"version": 3, "source": "replacement", "revision": sha256(path.read_bytes()).hexdigest()}
+    assert set(catalog["callers"]["wranglespy"]["operations"]) == {DECISIONS}
+    assert set(catalog["callers"]["wranglespy"]["operations"][DECISIONS]["actions"]) == {"run"}
+    assert action(catalog, DECISIONS)["default_selection"]["model"] == MICROSOFT["model"]
+    assert api_config.resolve(DECISIONS, action="wrangle.execute").choice.model == MICROSOFT["model"]
+    assert ai_config.load()["operations"]["ai.answers"]["provider"] == "openrouter"
+    wrangles.ai.answers("part", QUESTIONS)
+    assert network[0][1]["model"] == "microsoft/microsoft-decision-1"
+    with pytest.raises(ValueError, match="No API selection"):
+        wrangles.search.ai_mode("unavailable")
+    config["operations"][DECISIONS]["actions"]["wrangle.execute"]["compatible_apis"][0]["key_id"] = "key_example"
+    replace(config)
+    with pytest.raises(ValueError, match="compatible_apis"):
+        api_config.export_catalog()
+
+
+@pytest.mark.parametrize(("operation", "old", "invalid"), [
+    (DECISIONS, "run", "wrangle.execute"), (SEARCH, "run", "fly"),
+    ("lookup.semantic", "edit", "index.build"), ("notes", "summarize", "edit"),
+])
+def test_v4_rejects_unsupported_action_names(replace, operation, old, invalid):
+    config = api_config.load_snapshot().config
+    actions = config["operations"][operation]["actions"]
+    actions[invalid] = actions.pop(old)
+    replace(config)
+    with pytest.raises(ValueError, match="actions"):
+        api_config.load_snapshot()
+
+
 def test_omitted_decision_action_is_unavailable_without_disabling_search(replace):
     config = api_config.load_snapshot().config
     config["callers"]["wranglespy"]["operations"][DECISIONS]["actions"].clear()
@@ -308,7 +442,7 @@ def test_omitted_decision_action_is_unavailable_without_disabling_search(replace
 
 
 @pytest.mark.parametrize("change", ["route", "engine", "output", "selection", "setting", "unsupported_caller"])
-def test_invalid_v3_fails_before_execution(change, replace):
+def test_invalid_registry_fails_before_execution(change, replace):
     config = api_config.load_snapshot().config
     if change == "route":
         config["providers"]["microsoft"]["models"][MICROSOFT["model"]]["routed_via"]["api"] = "systemone"

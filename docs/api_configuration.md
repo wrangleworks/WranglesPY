@@ -4,14 +4,14 @@ The **External API Registry** (YAML) supplies the choices and defaults WranglesP
 
 ## Using the Python Pilot
 
-The pilot supports the `PY` caller and the `run` action. Their literal keys in the Registry and Catalog are `wranglespy` and `wrangle.execute`. Read the default at `callers.wranglespy.operations.<operation>.actions.wrangle.execute.default_selection`. The operation's `compatible_apis` lists implemented interfaces. For a model-backed choice, the configuration records either its direct APIs or its route through an intermediary.
+The packaged Registry uses `wranglespy` for the `PY` caller. In Registry v4 and Catalog v2, read the default at `callers.wranglespy.operations.<operation>.actions.run.default_selection`. The operation’s `compatible_apis` lists implemented interfaces. A model declares its direct APIs or its route through an intermediary.
 
 | Action \* Operation (wrangle) | Default selection | Request |
 | --- | --- | --- |
 | `run` \* `ai.decisions` (alias: `ai.answers`) | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
 | `run` \* `search.ai_mode` | `serpapi / google_ai_mode` | GET the configured search endpoint with the API's `engine=google_ai_mode`, the operation's `output=md` and the input query. The separate `serpapi / google` API identifies classic search. AI Mode has no model selection. |
 
-Copy the packaged YAML to create a complete v3 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own roles, endpoints and settings for both names. Omitting the v2 `ai.answers` operation key keeps decisions unavailable. Both older versions retain packaged AI Mode search.
+Copy the packaged YAML to create a complete v4 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own roles, endpoints and settings for both names. Omitting the v2 `ai.answers` operation key keeps decisions unavailable. Both older versions retain packaged AI Mode search. A v3 replacement keeps its own `wrangle.execute` selections and omissions. The compiler emits these under `run` in Catalog v2. Python also accepts the earlier spelling when calling `resolve()` explicitly.
 
 Inspect the settings that a run would use before sending a provider request.
 
@@ -30,9 +30,35 @@ wrangles-api-catalog --packaged --output-dir .data/catalogs
 wrangles-api-catalog --config team.yml --output-dir .data/catalogs
 ```
 
-The filename and metadata identify the catalog schema version, package version, configuration source and SHA-256 revision of the YAML bytes. Packaged and replacement exports have distinct paths. Each action lists its default selection and eligible choices with their own resolved public defaults. The routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
+The filename starts with `api-catalog-v2-`. Its name and metadata identify the Catalog schema version, package version, configuration source and SHA-256 revision of the YAML bytes. Packaged and replacement exports have distinct paths. Each action lists its default selection and eligible choices with their own resolved public defaults. The routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
 
 For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the Catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and catalog tests](../tests/test_api_catalog.py)
+
+### Backend Actions and Fixed Key IDs
+
+The Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged Python Catalog lists only the two `run` operations above. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
+
+For example, the following entries belong in a complete v4 replacement for an environment that has verified its lookup trainer’s public OpenAI key ID. The example ID is synthetic.
+
+```yaml
+operations:
+  lookup.semantic:
+    actions:
+      edit:
+        compatible_apis:
+          - provider: openai
+            api: embeddings
+            key_id: key_example_dev
+callers:
+  wranglespy:
+    operations:
+      lookup.semantic:
+        actions:
+          edit:
+            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
+```
+
+The Catalog puts `"key_id": "key_example_dev"` on the matching entry in `edit.choices`. For a routed model, the binding follows the intermediary providing the API. `key_id` is read-only billing metadata. Omit it for caller-supplied keys and until the provider-issued ID for a fixed key is verified. The backend obtains the secret through its existing credential mechanism. [Operation inventory](api_operation_inventory.md#semantic-lookup-classify-and-map-headings)
 
 ## What the Configuration Owns
 
@@ -69,7 +95,7 @@ The XL saved-extraction editor offers supported `none` and `low` reasoning choic
 
 ## Distribution and Compatibility
 
-- Keep the `wrangles.ai_config` import, packaged `wrangles/ai_defaults.yml` and `WRANGLES_AI_CONFIG` replacement path working during migration. Exercise v1 and v2 fixtures, including customized v2 decision roles. Introduce caller-owned selections for migrated operations and keep other operations on their existing behavior. Specify how legacy replacements handle a newly cataloged operation they never declared.
+- Keep the `wrangles.ai_config` import, packaged `wrangles/ai_defaults.yml` and `WRANGLES_AI_CONFIG` replacement path working during migration. Exercise v1–v3 replacements, including customized v2 decision roles and v3 `wrangle.execute` selections. Introduce caller-owned selections for migrated operations and keep other operations on their existing behavior. Specify how legacy replacements handle a newly cataloged operation they never declared.
 - Place shared selection and public projection under `wrangles/api_config/` as proposed in #1284, retain a generator entry point under `schema/`, and keep transports in `wrangles/clients/`. A native OpenRouter decisions call, an OpenAI Responses call and a SerpAPI search each retain their own wire contract.
 - Export packaged and complete replacement configurations independently. Record package version, schema version and configuration revision/source using public-safe identifiers. Filter values, descriptions, annotations, examples and references. Bundle allowed references so editors and other tools can read the Catalog offline. Keep credentials, internal endpoints, prompts and unrestricted extra parameters out of public views.
 - Publish an immutable artifact for the effective build/configuration pair. A DEV or PROD pointer should move only after the matching runtime deployment succeeds. A failed publish retains the prior artifact. An editor must check that its Catalog matches the deployed revision before presenting choices. A delayed publish must recheck the deployed revision. Rollback restores the matching pair.
@@ -77,6 +103,6 @@ The XL saved-extraction editor offers supported `none` and `low` reasoning choic
 
 ## Migration Order and Open Decisions
 
-First exercise the resolver and exporter together on decisions and SerpAPI AI Mode in Python. Compare actual requests and exported defaults for packaged and replacement configurations. Then bring saved and inline extraction onto that resolver and carry origin through JS, Core and Lambda for the XL save → reopen → execute trial. Web needs its own caller selections. Later adapters include DeepL at its translation service, semantic index build/query, classic search and local Agent inference.
+The two Python `run` operations share the resolver and Catalog compiler. Saved and inline extraction are the next runtime adoption under #1296. XL needs origin propagation through JS, Core and Lambda for its save → reopen → run trial. Web needs its own caller selections. Backend adoption for semantic lookup and Notes, plus DeepL, classic search and local Agent inference, can follow as each caller contract is ready.
 
 The Python pilot establishes the source shape and legacy replacement rules above. Extraction next needs saved/inline precedence and editor save/clear semantics. The XL rollout also requires caller propagation, deployment-matched availability and catalog refresh. [Python pilot](https://github.com/wrangleworks/WranglesPY/issues/1295) · [Extraction successor](https://github.com/wrangleworks/WranglesPY/issues/1296) · [Responses-only proposal](https://github.com/wrangleworks/WranglesPY/pull/1251)

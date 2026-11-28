@@ -1,18 +1,22 @@
-version: 3
+version: 4
 
 # Pilot operations select defaults under callers. Unmigrated operations retain v2 roles.
 providers:
   openai:
-    endpoints:
-      responses: https://api.openai.com/v1/responses
-      chat_completions: https://api.openai.com/v1/chat/completions
-      embeddings: https://api.openai.com/v1/embeddings
+    apis:
+      responses:
+        endpoint: https://api.openai.com/v1/responses
+      chat_completions:
+        endpoint: https://api.openai.com/v1/chat/completions
+      embeddings:
+        endpoint: https://api.openai.com/v1/embeddings
     documentation:
       model_cards: https://developers.openai.com/api/docs/models
 
     models:
       gpt-6-luna:
         status: active
+        apis: [responses]
         applications: [data_extraction, description_writing]
         default_for: [global, test, extract.ai, generate.ai]
         defaults:
@@ -40,6 +44,7 @@ providers:
       text-embedding-3-small:
         applications: [embeddings]
         status: active
+        apis: [embeddings]
         default_for: [embeddings]
       text-embedding-3-large:
         applications: [embeddings]
@@ -235,7 +240,7 @@ operations:
         log_every: 0
   ai.decisions:
     actions:
-      wrangle.execute:
+      run:
         compatible_apis:
           - {provider: typesafe, api: systemone}
           - {provider: openrouter, api: decisions}
@@ -253,10 +258,20 @@ operations:
             log_every: 0
   search.ai_mode:
     actions:
-      wrangle.execute:
+      run:
         compatible_apis: [{provider: serpapi, api: google_ai_mode}]
         fixed_query: {output: md}
         defaults: {include_raw_response: false, default_concurrency: 10}
+  # Backend services own these actions. A deployment can bind a caller and
+  # declare its verified public key_id on the matching compatible API.
+  lookup.semantic:
+    actions:
+      edit:
+        compatible_apis: [{provider: openai, api: embeddings}]
+  notes:
+    actions:
+      summarize:
+        compatible_apis: [{provider: openai, api: responses}]
   extract.ai:
     provider: openai
     protocol: responses
@@ -321,9 +336,9 @@ callers:
     operations:
       ai.decisions:
         actions:
-          wrangle.execute:
+          run:
             default_selection: {provider: typesafe, api: systemone, model: jev-1.13.0}
       search.ai_mode:
         actions:
-          wrangle.execute:
+          run:
             default_selection: {provider: serpapi, api: google_ai_mode}

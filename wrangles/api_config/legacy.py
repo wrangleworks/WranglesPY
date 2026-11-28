@@ -3,13 +3,15 @@
 from copy import deepcopy
 
 from .. import ai_config
-from .resolver import ACTION, DECISIONS, SEARCH, Choice, _default, choices
+from .resolver import ACTION, DECISIONS, LEGACY_RUN, SEARCH, Choice, _default, choices
+from .structure import INTERFACES
 
 
 def as_v2(config):
     """Retain the existing wrangles.ai_config.load() editing and inspection contract."""
+    migrated = INTERFACES if config["version"] == 4 else (DECISIONS, SEARCH)
     operations = {key: deepcopy(value) for key, value in config["operations"].items()
-                  if key not in (DECISIONS, SEARCH)}
+                  if key not in migrated}
     providers = {}
     for name, data in config["providers"].items():
         if name == "serpapi":
@@ -34,9 +36,10 @@ def as_v2(config):
     if "decisions" in router:
         router["systemone"] = router.pop("decisions")
     operation = config["callers"].get("wranglespy", {}).get("operations", {}).get(DECISIONS, {})
-    cell = operation.get("actions", {}).get(ACTION)
+    action = LEGACY_RUN if config["version"] == 3 else ACTION
+    cell = operation.get("actions", {}).get(action)
     if cell:
-        policy = config["operations"][DECISIONS]["actions"][ACTION]
+        policy = config["operations"][DECISIONS]["actions"][action]
         options = choices(config, DECISIONS, policy)
         default = _default(options, cell["default_selection"])
         operations["ai.answers"] = {"provider": default.transport, "protocol": "systemone",
