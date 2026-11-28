@@ -1,6 +1,6 @@
-# External API configuration and caller catalogs
+# External API Registry and External API Catalog
 
-WranglesPY reads the **API configuration** to choose an external API for a recipe or direct Python call. It generates a **caller catalog** from that same configuration for tools that present those choices. The first two consumers are `ai.decisions` (also `ai.answers`) and `search.ai_mode`. Other AI operations retain their existing settings. [Packaged API configuration](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
+The **External API Registry** (YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (also `ai.answers`) or `search.ai_mode`. The provider API client sends the outbound request. The **External API Catalog** (JSON) is generated from the same Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the Registry alone. [Packaged Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
 ## Using the Python pilot
 
@@ -13,16 +13,17 @@ The pilot supports the `PY` caller and the `run` action. Their literal keys in t
 
 Copy the packaged YAML to create a complete v3 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own `ai.answers` roles, endpoints and settings for both composite names. Omitting `ai.answers` keeps decisions unavailable. Both older versions retain packaged AI Mode search.
 
+Inspect the settings that a run would use before sending a provider request.
+
 ```python
-from wrangles.api_config import export_catalog, load_snapshot, resolve
+from wrangles.api_config import load_snapshot, resolve
 
 snapshot = load_snapshot()
 decision = resolve("ai.decisions", provider="microsoft", snapshot=snapshot)
 print(decision.choice.request_model, decision.provenance["request_model"])
-catalog = export_catalog(snapshot)
 ```
 
-Generate JSON from an installed package. Omitting the source option selects the active configuration. Omitting `--output-dir` writes JSON to standard output.
+To generate the Catalog, use `export_catalog(snapshot)` from `wrangles.api_config` or run the commands below from an installed package. Omitting the source option selects the active configuration. Omitting `--output-dir` writes JSON to standard output.
 
 ```powershell
 wrangles-api-catalog --packaged --output-dir .data/catalogs
@@ -31,7 +32,7 @@ wrangles-api-catalog --config team.yml --output-dir .data/catalogs
 
 The filename and metadata identify the catalog schema version, package version, configuration source and SHA-256 revision of the YAML bytes. Packaged and replacement exports have distinct paths. Each action lists its default selection and eligible choices with their own resolved public defaults. The routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
 
-For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the caller catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and catalog tests](../tests/test_api_catalog.py)
+For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the Catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and catalog tests](../tests/test_api_catalog.py)
 
 ## What the configuration owns
 
@@ -63,14 +64,14 @@ The executable Wrangles Registry owns operation identities and aliases. A produc
 | XL runs a saved `extract.ai` definition | If the call omits a model, honor the saved model before the XL default. If the call explicitly supplies a different model, honor that choice and resolve its applicable tuning. Resaving, clearing and inheriting settings require distinct editor behavior. Keep the current extraction default of reasoning effort `none`, including for unlisted models, and honor explicit overrides. |
 | A saved semantic index is queried | Reuse its persisted provider, API, model, dimensions and task contract. A change to the current embedding default is for new selections. Existing indexes with incomplete metadata need an explicit legacy policy. |
 
-The XL saved-extraction editor offers supported `none` and `low` reasoning choices. Deprecated saved choices remain visible and executable with a warning, and resaving in that editor requires a current model. A user-authored recipe retains the execution contract. OpenAI small embeddings remain the general default and large an alternative. Local `ai.agent` and `ai.skill` are later inference consumers. Skills, tools and Copilot session configuration remain the Agent runtime's responsibility.
+The XL saved-extraction editor offers supported `none` and `low` reasoning choices. Deprecated saved choices remain visible and executable with a warning, and resaving in that editor requires a current model. A user-authored recipe retains the execution contract. OpenAI small embeddings remain the general default and large an alternative. Later, local `ai.agent` and `ai.skill` can use the Registry to select an inference provider. Skills, tools and Copilot session configuration remain the Agent runtime's responsibility.
 
 ## Distribution and compatibility
 
 - Keep the `wrangles.ai_config` import, packaged `wrangles/ai_defaults.yml` and `WRANGLES_AI_CONFIG` replacement path working during migration. Exercise v1 and v2 fixtures, including customized v2 decision roles. Introduce caller-owned selections for migrated operations and keep other operations on their existing behavior. Specify how legacy replacements handle a newly cataloged operation they never declared.
 - Place shared selection and public projection under `wrangles/api_config/` as proposed in #1284, retain a generator entry point under `schema/`, and keep transports in `wrangles/clients/`. A native OpenRouter decisions call, an OpenAI Responses call and a SerpAPI search each retain their own wire contract.
-- Export packaged and complete replacement configurations independently. Record package version, schema version and configuration revision/source using public-safe identifiers. Filter values, descriptions, annotations, examples and references. Bundle allowed references so consumers can read the catalog offline. Keep credentials, internal endpoints, prompts and unrestricted extra parameters out of public views.
-- Publish an immutable artifact for the effective build/configuration pair. A DEV or PROD pointer should move only after the matching runtime deployment succeeds. A failed publish retains the prior artifact. Consumers must check revision agreement before presenting choices. A delayed publish must recheck the deployed revision. Rollback restores the matching pair.
+- Export packaged and complete replacement configurations independently. Record package version, schema version and configuration revision/source using public-safe identifiers. Filter values, descriptions, annotations, examples and references. Bundle allowed references so editors and other tools can read the Catalog offline. Keep credentials, internal endpoints, prompts and unrestricted extra parameters out of public views.
+- Publish an immutable artifact for the effective build/configuration pair. A DEV or PROD pointer should move only after the matching runtime deployment succeeds. A failed publish retains the prior artifact. An editor must check that its Catalog matches the deployed revision before presenting choices. A delayed publish must recheck the deployed revision. Rollback restores the matching pair.
 - A per-attempt timeout and one additional retry, where configured, must fit the hosting request's remaining deadline. Local and hosted budgets can differ. Preserve existing operation-specific settings while the caller matrix is being agreed.
 
 ## Migration order and open decisions
