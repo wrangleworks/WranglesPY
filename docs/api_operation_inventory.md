@@ -1,14 +1,14 @@
-# Outbound API operation inventory
+# Outbound API Operation Inventory
 
 **Review snapshot · November 28, 2026.** This inventory traces Wrangles operations and GitHub tests to the code that sends each provider request and selects its credential. It covers AI inference, search, embeddings and translation.
 
-The **External API Registry** is the YAML we maintain. The copy shipped with WranglesPY defines **10** operations. The **External API Catalog** is the JSON generated from that Registry. It lists available choices and defaults by caller, operation and action. Today it lists **`ai.decisions`** (alias `ai.answers`) and **`search.ai_mode`** for the `PY` caller. This inventory also traces provider calls beyond those two operations. [Registry operations][py-config] · [Caller selections][py-callers] · [Catalog design](api_configuration.md)
+The **External API Registry** is the YAML we maintain. The copy shipped with WranglesPY defines **10** operations. The **External API Catalog** is the JSON generated from that Registry. It lists available choices and defaults by caller, operation and action. Today it lists **`ai.decisions` (alias: `ai.answers`)** and **`search.ai_mode`** for the `PY` caller. This inventory also traces provider calls beyond those two operations. [Registry operations][py-config] · [Caller selections][py-callers] · [Catalog design](api_configuration.md)
 
 An editor can read the Catalog when it needs to display choices, for example when someone opens a saved wrangle for editing. At run time, the two pilot operations resolve their settings directly from a Registry snapshot. For `search.ai_mode`, WranglesPY passes the resolved settings to its SerpAPI client, which sends the search request. The run works independently of the generated JSON. [Registry lookup][run-resolution] · [Search run][run-search] · [External request][serp-ai]
 
 Credential names below identify where an application, backend or job gets a key. A provider-issued public `key_id` identifies the billed credential. Two jobs can use the same variable name for different keys, or share one key across several operations. The deployed key IDs in this inventory still need billing verification. [OpenAI cost dimensions][costs]
 
-## Terms used in this inventory
+## Terms Used in This Inventory
 
 ### Caller
 
@@ -24,7 +24,7 @@ The shipped v3 Registry schema and generated Catalog currently support only `PY`
 
 GitHub Actions identifies a test workload. WranglesJS is the JavaScript SDK used by XL and Web. Lambda-Recipes and hosted Rai are backends. For legacy requests, the plan proposes recording a missing origin separately from the Caller enum. [Caller plan][caller-plan] · [GitHub test workloads](#github-actions-test-operations)
 
-### Service and action
+### Service and Action
 
 For a wrangle service, record one of two lowercase action values.
 
@@ -35,11 +35,11 @@ For a wrangle service, record one of two lowercase action values.
 
 The Python pilot uses the literal key `wrangle.execute` for `run` in both the Registry YAML and Catalog JSON. The earlier design terms `definition.save` and `index.build` both map to `edit` in this inventory. The individual operations still tell us which edits call a provider. [Pilot action keys][py-callers] · [Original design decisions][caller-plan]
 
-### Other terms
+### Other Terms
 
 | Term | How we use it |
 | --- | --- |
-| **UI surface** | Where someone works. The usual XL surfaces are **run wrangle**, **edit wrangle** and **recipe editor**. When someone works directly in Python, we call that surface the **Python IDE**. Several surfaces can belong to one caller. |
+| **UI surface** | Where someone works. In documentation, call the usual XL surfaces **run wrangle**, **edit wrangle** and **recipe editor**. For direct Python work, use **Python IDE**. Several surfaces can belong to one caller. The Registry looks up choices by caller, operation and action. [Registry lookup][run-resolution] |
 | **Operation** | The named task Wrangles performs, such as `extract.ai` or `search.ai_mode`. One run may make several provider requests. |
 | **Backend and runtime** | The backend is the deployed component handling the work, such as the `train-lookup` Lambda. The runtime is the software that runs an operation, such as WranglesPY inside Lambda-Recipes. |
 | **Client** | The code that sends an outbound request to a named external provider API. Our standard practice is to use the provider’s SDK, as WranglesPY does with SerpAPI and Google. For a product reading the Catalog, name the product or editor directly, such as “the XL editor reads the Catalog.” [SerpAPI client][serp-key] · [Google client][gemini-tool] |
@@ -49,17 +49,17 @@ The Python pilot uses the literal key `wrangle.execute` for `run` in both the Re
 
 **Provider API, endpoint and request.** The API is the provider interface selected for an operation. The endpoint is the address the client calls. Each HTTP call to it is one request. The Registry already stores the URL at `providers.<provider>.apis.<api>.endpoint`. SerpAPI’s `google` and `google_ai_mode` APIs share `https://serpapi.com/search` and have distinct `fixed_query.engine` values. The Catalog exposes the API name and its public options. The client uses the endpoint at execution time. [SerpAPI definitions][serp-routes] · [Search request][serp-ai] · [Catalog export][catalog-export]
 
-## Extraction and decisions
+## Extraction and Decisions
 
-In XL, use **edit wrangle** to change a saved DIY extraction definition, **run wrangle** to apply it to data, or the **recipe editor** to use its `model_id` in a recipe. In a **Python IDE**, `wrangles.extract.ai` accepts the same `model_id` and an optional provider `model`. [XL run request][xl-extract] · [Python arguments][extract-model-fields]
+For a saved extraction, **run wrangle** and **recipe editor** are two XL surfaces where someone can apply the same definition to data. In inventory terms, both have caller `XL`, operation `extract.ai` and action `run`. Changing the definition on the **edit wrangle** surface is an `edit`. The recipe’s `model_id` identifies the saved definition. A direct `wrangles.extract.ai` call from a **Python IDE** accepts the same `model_id` and an optional provider `model`. [XL run request][xl-extract] · [Python arguments][extract-model-fields]
 
 | Wrangles operation | Run service and provider request | Credential and evidence |
 | --- | --- | --- |
 | `extract.ai`, inline or saved | WranglesPY runs both forms. The default is OpenAI Responses with `model` set to `gpt-6-luna`. An explicit endpoint or protocol can select legacy Chat Completions on this revision. Optional `web_search` enables OpenAI’s native tool in the Responses request. | The Python call takes `api_key`. XL builds a recipe that references `OPENAI_API_KEY` and passes the saved `model_id` to the recipe runner. [Extraction runtime][py-extract] · [Web search tool][py-web-tool] · [XL run wrangle][xl-extract] · [Responses-only PR #1251][responses-pr] |
-| `ai.decisions` and its alias `ai.answers` | The default runs TypeSafe’s Jev (`model` is `jev-1.13.0`) through the `systemone` API at `POST /v1/systemone`. For Microsoft’s `microsoft-decision-1`, `routed_via` selects OpenRouter’s `decisions` API. WranglesPY’s OpenRouter client posts `microsoft/microsoft-decision-1` to `/api/alpha/decisions`. Both operation names use the same resolver and transports. | The run takes an explicit `api_key` or uses the selected transport’s `TYPESAFE_API_KEY` or `OPENROUTER_API_KEY`. [Provider and router definitions][decision-routes] · [Credential selection][decision-key] |
-| `ai.choose`, `ai.score`, `ai.true_false` | Three typed operations on those same two transports. Each has its own Registry settings and Python function. The Catalog lists the composite decision operation. | Same provider-specific key selection as `ai.decisions`. [Public functions][decision-ops] · [Per-operation settings][decision-settings] |
+| `ai.decisions` (alias: `ai.answers`) | The default runs TypeSafe’s Jev (`model` is `jev-1.13.0`) through the `systemone` API at `POST /v1/systemone`. For Microsoft’s `microsoft-decision-1`, `routed_via` selects OpenRouter’s `decisions` API. WranglesPY’s OpenRouter client posts `microsoft/microsoft-decision-1` to `/api/alpha/decisions`. Both operation names use the same resolver and transports. | The run takes an explicit `api_key` or uses the selected transport’s `TYPESAFE_API_KEY` or `OPENROUTER_API_KEY`. [Provider and router definitions][decision-routes] · [Credential selection][decision-key] |
+| `ai.choose`, `ai.score`, `ai.true_false` | Three typed operations on those same two transports. Each has its own Registry settings and Python function. The Catalog lists the composite decision operation. | Same provider-specific key selection as `ai.decisions` (alias: `ai.answers`). [Public functions][decision-ops] · [Per-operation settings][decision-settings] |
 
-## Search and retrieval
+## Search and Retrieval
 
 | Wrangles operation | Provider API and request | Credential and evidence |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ In XL, use **edit wrangle** to change a saved DIY extraction definition, **run w
 | `search.ai_mode` | For SerpAPI’s `google_ai_mode` API, WranglesPY’s SerpAPI client uses the SDK’s `request` method to call `GET /search` with fixed `engine=google_ai_mode` and `output=md`, then reads the Markdown response. | An explicit API key from the recipe or client configuration, or `SERPAPI_API_KEY`. [Engine definitions][serp-routes] · [Actual request][serp-ai] |
 | `search.retrieve_link_content` | The Google Gen AI SDK calls Gemini `generateContent` with the URL Context tool to read the supplied links. The default provider model is `gemini-3.5-flash`. This operation’s existing Python and recipe argument `model_id` selects the Gemini model, an exception to the DIY naming convention. | An explicit API key from the recipe or client configuration, then `GOOGLE_API_KEY` or `GEMINI_API_KEY`. [Gemini credential][gemini] · [URL Context request][gemini-tool] · [Configured model][gemini-model] · [Existing Python argument][gemini-model-arg] |
 
-## Semantic lookup, Classify and Map Headings
+## Semantic Lookup, Classify and Map Headings
 
 | Action and operation | Backend and provider request | Credential and evidence |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ In XL, use **edit wrangle** to change a saved DIY extraction definition, **run w
 | `run` · Predict with a saved Classify model (`classify`) | WranglesPY sends the saved classifier’s `model_id` to `/wrangles/classify`. In the inspected stock serving implementation, OpenAI generates the input vectors and the saved Keras classifier predicts labels locally. Serving requests 512 dimensions and inherits the small model default from its pinned WranglesPY dependency. Routing also distinguishes default, v2 and bespoke targets. | The serving process has its own `OPENAI_API_KEY` and `OPENAI_PROXY` settings. Verify bindings per deployed target before attributing all classifiers to one credential. [Python request][classify-py] · [Stock prediction][classify-serve] · [Serve configuration][classify-serve-key] · [Dependency pin][classify-pin] · [Pinned model default][old-embeddings] · [Router][router] |
 | Map Headings · `run` to suggest matches, `edit` to save or clear a mapping | The XL and Web Map tools call JS `mapHeadings` → `POST /dev/map-headings`. The Map Headings backend embeds the unique schema and candidate headings with `text-embedding-3-large`. It expects 3,072-dimensional vectors and ranks matches locally. Submitting or clearing a remembered mapping writes local reference data. | XL and Web send headings and the map ID to the backend. Its OpenAI SDK client uses the SDK’s default credentials. The deployed credential binding needs verification. [XL caller][map-xl] · [Web caller][map-web] · [JS route][map-js] · [Model and dimensions][map-dims] · [Embedding request][map-call] · [Matching][map-predict] · [Save and clear][map-save] |
 
-## Notes and translation
+## Notes and Translation
 
 | Wrangles operation | Backend and provider request | Credential and evidence |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ In XL, use **edit wrangle** to change a saved DIY extraction definition, **run w
 
 **Shared Notes Writer.** API-Core validates the incoming request and invokes the configured saved recipe through Lambda-Recipes as the Service User. The dedicated `NOTES_OPENAI_API_KEY` belongs to that recipe. Lambda resolves it. The reference recipe uses `extract.ai`, OpenAI Responses, `gpt-6-luna` and reasoning `none`. The selected private recipe version controls the effective settings. The three Notes operations share this provider step. Web's older Notes path appears under [backend retirements](#backend-retirements). [Recipe and credential contract][notes-binding] · [Reference recipe][notes-recipe]
 
-## Other provider calls found in the review
+## Other Provider Calls Found in the Review
 
 | Wrangles operation | Provider request | Credential and evidence |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ In XL, use **edit wrangle** to change a saved DIY extraction definition, **run w
 | `ai.agent` and `ai.skill` in local Python recipes | Both use the headless Copilot SDK with OpenAI Responses as its inference backend. The local default is `gpt-5-mini`. | A supplied `api_key` or `OPENAI_API_KEY`. [Recipe functions][local-agent-ops] · [Inference transport][local-agent] · [Credential resolution][local-agent-key] |
 | Hosted Rai / Recipe Writer | WranglesAgent retrieves the saved Rai configuration, creates a provider Conversation and streams OpenAI Responses. These are three provider operations behind the hosted chat experience. The saved configuration supplies the model. | WranglesAgent’s `OPENAI_API_KEY`. The Rai configuration ID identifies an agent configuration. [Configuration read][rai-config] · [Conversation creation][rai-session] · [Inference][rai-run] · [WranglesAgent credential][rai-key] |
 
-## GitHub Actions test operations
+## GitHub Actions Test Operations
 
 A GitHub test job is a workload. The test operations below include direct provider calls using a job credential and wrangle service runs using a backend credential. A single job can do both. The test code establishes which operations can incur usage. Attribution to an individual run also needs billing evidence.
 
@@ -118,14 +118,14 @@ The WranglesPY workflows also expose `HUGGINGFACE_TOKEN`. The Hugging Face tests
 
 [WranglesPY #1301][test-credential] tracks OIDC delivery of a designated test credential for the five WranglesPY jobs. [#1016][test-billing] tracks verifying that test spend can be distinguished from production in the cost report. Neither issue establishes the billed identity for backend-triggered CI calls.
 
-## Backend retirements
+## Backend Retirements
 
 | Deployed component | Recorded intent | What still matters |
 | --- | --- | --- |
 | Dedicated OpenAI embeddings proxy (`openai.wrangle.works`) | **Open.** Classify #13 explicitly calls for redirecting classifier training so the proxy can be deleted. The infrastructure runbook records an alternative of moving the proxy to ECS and asks operators to identify all applications and backends that contact the proxy before removing the old route. | Lookup-DIY still names the proxy in its training recipe. Classify training and serving accept an endpoint override. The dated infrastructure snapshot confirms the trainer's override. Current traffic, the serving target and the upstream billed key still need reconciliation. [Classify #13][proxy-issue] · [Proxy runbook][proxy-plan] · [Lookup caller][lookup-build] |
 | Standalone Wrangles-Extract-AI | **Open.** Extract-AI #14 tracks retirement and archival. Its README identifies Web via WranglesJS as the last application using the Lambda. Current XL uses the recipe runner for standalone saved extraction and Core for Notes. | Web’s version-notes and wrangle-list components still use WranglesJS to call the legacy Lambda directly. Wrangles-Routing also retains saved-model dispatch for the AI extraction variants. The repository’s CI invokes the Lambda handler in the test process. Traffic evidence is still needed to identify which applications reach the deployed Lambda. [Retirement issue][extract-retirement] · [Service README][old-readme] · [Web version notes][web-version] · [Web wrangle notes][web-notes] · [WranglesJS call][old-js] · [Routing table][router] · [Web migration][web-issue] · [SDK cleanup][js-issue] |
 
-## Coverage and remaining evidence
+## Coverage and Remaining Evidence
 
 - **Gateway embeddings route.** The source inventory identifies `POST /wrangles/create/embeddings` as a separate Lambda, `routeCreateEmbeddings`. Its downstream target and credential are unverified. The separate Embeddings backend runs its own MRO-BERT model and returns an OpenAI-shaped result. A matching response format alone cannot identify the Lambda's backend. [Gateway route][gateway-embeddings] · [MRO-BERT handler][mro]
 - **Neighboring operations.** Map table detection loads a local TensorFlow model. Extract Attributes uses Quantulum3, and Extract Properties describes a tokenizer and index. The Registry’s Anthropic provider entry has no model or operation. The sources establish no external inference charge for those paths. [Table detector][map-table] · [Extract Attributes][attributes] · [Extract Properties][properties] · [Anthropic entry][anthropic]

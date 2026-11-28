@@ -1,17 +1,17 @@
 # External API Registry and External API Catalog
 
-The **External API Registry** (YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (also `ai.answers`) or `search.ai_mode`. The provider API client sends the outbound request. The **External API Catalog** (JSON) is generated from the same Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the Registry alone. [Packaged Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
+The **External API Registry** (YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (alias: `ai.answers`) or `search.ai_mode`. The provider API client sends the outbound request. The **External API Catalog** (JSON) is generated from the same Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the Registry alone. [Packaged Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
-## Using the Python pilot
+## Using the Python Pilot
 
 The pilot supports the `PY` caller and the `run` action. Their literal keys in the Registry and Catalog are `wranglespy` and `wrangle.execute`. Read the default at `callers.wranglespy.operations.<operation>.actions.wrangle.execute.default_selection`. The operation's `compatible_apis` lists implemented interfaces. For a model-backed choice, the configuration records either its direct APIs or its route through an intermediary.
 
 | Operation | Default selection | Request |
 | --- | --- | --- |
-| `ai.decisions` | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
+| `ai.decisions` (alias: `ai.answers`) | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
 | `search.ai_mode` | `serpapi / google_ai_mode` | GET the configured search endpoint with the API's `engine=google_ai_mode`, the operation's `output=md` and the input query. The separate `serpapi / google` API identifies classic search. AI Mode has no model selection. |
 
-Copy the packaged YAML to create a complete v3 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own `ai.answers` roles, endpoints and settings for both composite names. Omitting `ai.answers` keeps decisions unavailable. Both older versions retain packaged AI Mode search.
+Copy the packaged YAML to create a complete v3 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own roles, endpoints and settings for both names. Omitting the v2 `ai.answers` operation key keeps decisions unavailable. Both older versions retain packaged AI Mode search.
 
 Inspect the settings that a run would use before sending a provider request.
 
@@ -34,7 +34,7 @@ The filename and metadata identify the catalog schema version, package version, 
 
 For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the Catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and catalog tests](../tests/test_api_catalog.py)
 
-## What the configuration owns
+## What the Configuration Owns
 
 The [outbound API operation inventory](api_operation_inventory.md) traces product features and GitHub tests to their provider requests and credential sources.
 
@@ -55,18 +55,18 @@ The executable Wrangles Registry owns operation identities and aliases. A produc
 3. Use `run` when applying a wrangle to data and `edit` when creating or changing a saved wrangle. For semantic lookup, building the saved index is an `edit` and querying it is a `run`. A delegated call such as Notes using extraction keeps the application's resolved policy. An independent step in a nested recipe resolves its own operation with the original caller. [Action values and pilot keys](api_operation_inventory.md#service-and-action)
 4. Apply defaults explicitly. Define API/model parameter constraints with JSON Schema Draft 2020-12 in YAML and validate with Python `jsonschema`. Schema `default` is an annotation. Applicable constraints all hold, including when an adapter accepts extra kwargs. Validate partial defaults separately from complete invocation inputs. Preserve the adapter's existing error or warning behavior unless the operation's migration explicitly changes it.
 
-### Worked cases
+### Worked Cases
 
 | Call | Expected behavior |
 | --- | --- |
-| Python recipe runs `ai.decisions` with packaged defaults | Select TypeSafe Jev (`jev-1.13.0` at the reviewed baseline). Selecting `openrouter` uses its Microsoft Decision-1 choice through the decisions API. Preserve the legacy `ai.answers` configuration role and cache identity for existing catalogs and recipes. Native probabilities and confidence remain part of the result contract. `decimals: 0` is applied to Wrangles output after validation. |
+| Python recipe runs `ai.decisions` (alias: `ai.answers`) with packaged defaults | Select TypeSafe Jev (`jev-1.13.0` at the reviewed baseline). Selecting `openrouter` uses its Microsoft Decision-1 choice through the decisions API. Preserve the legacy `ai.answers` configuration role and cache identity for existing catalogs and recipes. Native probabilities and confidence remain part of the result contract. `decimals: 0` is applied to Wrangles output after validation. |
 | The same recipe runs `search.ai_mode` | Select SerpAPI without synthesizing a model or exposing a model dropdown. The adapter fixes `engine=google_ai_mode` and `output=md`. Retain its option checks and handling of permitted extras. |
 | XL runs a saved `extract.ai` definition | If the call omits a model, honor the saved model before the XL default. If the call explicitly supplies a different model, honor that choice and resolve its applicable tuning. Resaving, clearing and inheriting settings require distinct editor behavior. Keep the current extraction default of reasoning effort `none`, including for unlisted models, and honor explicit overrides. |
 | A saved semantic index is queried | Reuse its persisted provider, API, model, dimensions and task contract. A change to the current embedding default is for new selections. Existing indexes with incomplete metadata need an explicit legacy policy. |
 
 The XL saved-extraction editor offers supported `none` and `low` reasoning choices. Deprecated saved choices remain visible and executable with a warning, and resaving in that editor requires a current model. A user-authored recipe retains the execution contract. OpenAI small embeddings remain the general default and large an alternative. Later, local `ai.agent` and `ai.skill` can use the Registry to select an inference provider. Skills, tools and Copilot session configuration remain the Agent runtime's responsibility.
 
-## Distribution and compatibility
+## Distribution and Compatibility
 
 - Keep the `wrangles.ai_config` import, packaged `wrangles/ai_defaults.yml` and `WRANGLES_AI_CONFIG` replacement path working during migration. Exercise v1 and v2 fixtures, including customized v2 decision roles. Introduce caller-owned selections for migrated operations and keep other operations on their existing behavior. Specify how legacy replacements handle a newly cataloged operation they never declared.
 - Place shared selection and public projection under `wrangles/api_config/` as proposed in #1284, retain a generator entry point under `schema/`, and keep transports in `wrangles/clients/`. A native OpenRouter decisions call, an OpenAI Responses call and a SerpAPI search each retain their own wire contract.
@@ -74,7 +74,7 @@ The XL saved-extraction editor offers supported `none` and `low` reasoning choic
 - Publish an immutable artifact for the effective build/configuration pair. A DEV or PROD pointer should move only after the matching runtime deployment succeeds. A failed publish retains the prior artifact. An editor must check that its Catalog matches the deployed revision before presenting choices. A delayed publish must recheck the deployed revision. Rollback restores the matching pair.
 - A per-attempt timeout and one additional retry, where configured, must fit the hosting request's remaining deadline. Local and hosted budgets can differ. Preserve existing operation-specific settings while the caller matrix is being agreed.
 
-## Migration order and open decisions
+## Migration Order and Open Decisions
 
 First exercise the resolver and exporter together on decisions and SerpAPI AI Mode in Python. Compare actual requests and exported defaults for packaged and replacement configurations. Then bring saved and inline extraction onto that resolver and carry origin through JS, Core and Lambda for the XL save → reopen → execute trial. Web needs its own caller selections. Later adapters include DeepL at its translation service, semantic index build/query, classic search and local Agent inference.
 
