@@ -4,14 +4,14 @@ The **External API Registry** (YAML) supplies the choices and defaults WranglesP
 
 ## Using the Python Pilot
 
-The packaged Registry uses `wranglespy` for the `PY` caller. In Registry v4 and Catalog v2, read the default at `callers.wranglespy.operations.<operation>.actions.run.default_selection`. The operation’s `compatible_apis` lists implemented interfaces. A model declares its direct APIs or its route through an intermediary.
+The packaged Registry uses `wranglespy` for the `PY` caller. In v4 of the Registry and Catalog, read the default at `callers.wranglespy.operations.<operation>.actions.run.default_selection`. The operation’s `compatible_apis` lists implemented interfaces. A model declares its direct APIs or its route through an intermediary.
 
 | Action \* Operation (wrangle) | Default selection | Request |
 | --- | --- | --- |
 | `run` \* `ai.decisions` (alias: `ai.answers`) | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
 | `run` \* `search.ai_mode` | `serpapi / google_ai_mode` | GET the configured search endpoint with the API's `engine=google_ai_mode`, the operation's `output=md` and the input query. The separate `serpapi / google` API identifies classic search. AI Mode has no model selection. |
 
-Copy the packaged YAML to create a complete v4 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own roles, endpoints and settings for both names. Omitting the v2 `ai.answers` operation key keeps decisions unavailable. Both older versions retain packaged AI Mode search. A v3 replacement keeps its own `wrangle.execute` selections and omissions. The compiler emits these under `run` in Catalog v2. Python also accepts the earlier spelling when calling `resolve()` explicitly.
+Copy the packaged YAML to create a complete v4 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own roles, endpoints and settings for both names. Omitting the v2 `ai.answers` operation key keeps decisions unavailable. Both older versions retain packaged AI Mode search. A v3 replacement keeps its own `wrangle.execute` selections and omissions. The compiler emits these under `run` in the current Catalog. Python also accepts the earlier spelling when calling `resolve()` explicitly.
 
 Inspect the settings that a run would use before sending a provider request.
 
@@ -30,7 +30,9 @@ wrangles-api-catalog --packaged --output-dir .data/catalogs
 wrangles-api-catalog --config team.yml --output-dir .data/catalogs
 ```
 
-The filename starts with `api-catalog-v2-`. Its name and metadata identify the Catalog schema version, package version, configuration source and SHA-256 revision of the YAML bytes. Packaged and replacement exports have distinct paths. Each action lists its default selection and eligible choices with their own resolved public defaults. The routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
+The Registry and Catalog share a schema version and advance together. The compiler writes that version to `schema_version` and the artifact filename, currently `api-catalog-v4-<package>-<source>-<revision>.json`. The `configuration.version` field records the source YAML version. For example, a v3 replacement produces a v4 Catalog with `configuration.version` set to `3`.
+
+The artifact also identifies the Python package version, configuration source and SHA-256 revision of the YAML bytes. Packaged and replacement exports have distinct paths. Each action lists its default selection and eligible choices with their own resolved public defaults. The routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
 
 For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the Catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and catalog tests](../tests/test_api_catalog.py)
 

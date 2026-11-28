@@ -36,7 +36,7 @@ The action names the work the caller requests. Wrangle services usually use `run
 
 The first column pairs the caller’s action with a wrangle name or a product feature such as Notes or Map Headings. Other columns identify the request kind, training connector or test workload where relevant.
 
-Registry v4 and Catalog v2 use `run`, `edit` and `summarize` as action keys. A v3 replacement can still use `wrangle.execute` for `run`. The earlier design terms `definition.save` and `index.build` both map to `edit`. Notes uses the operation ID `notes` and action `summarize` for all three request kinds. [Registry and Catalog guide](api_configuration.md#backend-actions-and-fixed-key-ids) · [Delivery plan][caller-plan]
+The Registry and Catalog share schema v4 and use `run`, `edit` and `summarize` as action keys. A v3 replacement can still use `wrangle.execute` for `run`. The earlier design terms `definition.save` and `index.build` both map to `edit`. Notes uses the operation ID `notes` and action `summarize` for all three request kinds. [Registry and Catalog guide](api_configuration.md#backend-actions-and-fixed-key-ids) · [Delivery plan][caller-plan]
 
 ### Other Terms
 

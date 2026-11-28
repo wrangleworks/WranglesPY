@@ -91,6 +91,7 @@ def network(monkeypatch):
 
 def test_packaged_decision_choices_match_post_and_output(network):
     catalog = api_config.export_catalog()
+    assert catalog["schema_version"] == catalog["configuration"]["version"] == 4
     cell = action(catalog, DECISIONS)
     assert cell["default_selection"] == JEV
     assert [c["provider"] for c in cell["choices"]] == ["typesafe", "microsoft"]
@@ -125,7 +126,8 @@ def test_replacement_changes_default_route_alternative_settings_and_alias_cache(
     path = replace(config)
     catalog = api_config.export_catalog()
     assert catalog["configuration"] == {"version": 4, "source": "replacement", "revision": sha256(path.read_bytes()).hexdigest()}
-    assert catalog["schema_version"] == 2 and catalog["package_version"] == version("wrangles")
+    assert catalog["schema_version"] == config["version"]
+    assert catalog["package_version"] == version("wrangles")
     cell = action(catalog, DECISIONS)
     assert cell["default_selection"] == {**MICROSOFT, "routed_via": {"provider": "openrouter", "api": "decisions"}}
     assert [c["defaults"]["request_timeout_seconds"] for c in cell["choices"]] == [12, 4]
@@ -215,6 +217,7 @@ def test_validation_and_offline_public_projection(replace):
 
 
 def test_legacy_roles_missing_cells_and_dated_models(replace, network):
+    packaged_version = api_config.load_snapshot().version
     legacy = ai_config.load()
     models = legacy["providers"]["typesafe"]["models"]
     models[JEV["model"]]["default_for"].remove("ai.answers")
@@ -223,6 +226,8 @@ def test_legacy_roles_missing_cells_and_dated_models(replace, network):
     del legacy["operations"]["ai.answers"]["defaults"]["request_timeout_seconds"]
     replace(legacy)
     public = api_config.export_catalog()
+    assert public["schema_version"] == packaged_version
+    assert public["configuration"]["version"] == 2
     assert action(public, DECISIONS)["default_selection"]["model"] == "jev-team"
     assert action(public, SEARCH)["default_selection"] == AI_MODE
     wrangles.ai.decisions("part", QUESTIONS)
@@ -237,7 +242,10 @@ def test_legacy_roles_missing_cells_and_dated_models(replace, network):
     with pytest.raises(ValueError, match="No AI operation"):
         api_config.resolve("ai.answers")
     replace({"version": 1, "extract_ai": {"model": "legacy-extractor"}})
-    assert action(api_config.export_catalog(), DECISIONS)["default_selection"] == JEV
+    public = api_config.export_catalog()
+    assert public["schema_version"] == packaged_version
+    assert public["configuration"]["version"] == 1
+    assert action(public, DECISIONS)["default_selection"] == JEV
     assert api_config.resolve(SEARCH).choice.selection() == AI_MODE
 
 
@@ -268,7 +276,8 @@ def test_complete_replacement_and_cli_revision_paths(replace, tmp_path, monkeypa
         generate()
         target = Path(capsys.readouterr().out.strip())
         payload = json.loads(target.read_text(encoding="utf-8"))
-        assert target.name.startswith("api-catalog-v2-")
+        assert payload["schema_version"] == config["version"]
+        assert target.name.startswith(f"api-catalog-v{payload['schema_version']}-")
         assert payload["configuration"]["revision"] in target.name
         assert payload["configuration"]["source"] in target.name
         assert (SEARCH in payload["callers"]["wranglespy"]["operations"]) == (args == ["--packaged"])
@@ -385,8 +394,9 @@ def test_reject_ambiguous_and_misplaced_key_ids(replace):
         api_config.export_catalog()
 
 
-def test_v3_replacement_uses_its_own_run_policy_and_exports_v2_catalog(replace, network):
+def test_v3_replacement_uses_its_own_run_policy_and_exports_current_catalog(replace, network):
     config = api_config.load_snapshot().config
+    packaged_version = config["version"]
     config["version"] = 3
     for name in ("notes", "lookup.semantic"):
         del config["operations"][name]
@@ -401,7 +411,7 @@ def test_v3_replacement_uses_its_own_run_policy_and_exports_v2_catalog(replace, 
     source = api_config.load_snapshot()
     assert source.config == config and source.version == 3
     catalog = api_config.export_catalog(source)
-    assert catalog["schema_version"] == 2
+    assert catalog["schema_version"] == packaged_version
     assert catalog["configuration"] == {"version": 3, "source": "replacement", "revision": sha256(path.read_bytes()).hexdigest()}
     assert set(catalog["callers"]["wranglespy"]["operations"]) == {DECISIONS}
     assert set(catalog["callers"]["wranglespy"]["operations"][DECISIONS]["actions"]) == {"run"}

@@ -70,6 +70,7 @@ def _registry_schema(version):
 
 
 _SCHEMAS = {version: Draft202012Validator(_registry_schema(version)) for version in (3, 4)}
+CURRENT_SCHEMA_VERSION = max(_SCHEMAS)
 
 
 def validate_structure(config):

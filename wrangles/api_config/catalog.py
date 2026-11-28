@@ -10,9 +10,7 @@ from tempfile import NamedTemporaryFile
 from .. import ai_config
 from .parameters import public_schema
 from .resolver import ACTION, LEGACY_RUN, _effective, _members, _default, choices, load_snapshot
-
-
-CATALOG_VERSION = 2
+from .structure import CURRENT_SCHEMA_VERSION
 
 
 def _public_choice(config, choice, cell, policy):
@@ -63,7 +61,7 @@ def export_catalog(snapshot=None):
                 if "default_selection" in cell:
                     entry["default_selection"] = _default(options, cell["default_selection"]).selection()
                 actions[ACTION if action == LEGACY_RUN else action] = entry
-    return {"schema_version": CATALOG_VERSION, "package_version": version("wrangles"),
+    return {"schema_version": CURRENT_SCHEMA_VERSION, "package_version": version("wrangles"),
             "configuration": {"source": snap.source, "version": snap.version, "revision": snap.revision},
             "callers": callers}
 
