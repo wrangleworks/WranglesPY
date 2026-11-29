@@ -325,8 +325,7 @@ def _run(data, questions, kind, *, api_key, model, provider, protocol, threads,
         results = [_project_answers({"answers": {}}, plan, 2 if decimals is _INHERIT else decimals) for plan in plans]
         return results if isinstance(data, list) else results[0]
 
-    # Keep the established role and cache namespace for both composite names,
-    # including user catalogs written before ai.decisions was introduced.
+    # Both composite wrangle names share one cache namespace.
     operation = f"ai.{kind or 'answers'}"
     selection = dict(model=model, provider=provider, protocol=protocol)
     if kind is None:

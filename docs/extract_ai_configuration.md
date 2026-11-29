@@ -1,16 +1,11 @@
-# `extract.ai` configuration
+# `extract.ai` Configuration
 
 For a task-oriented introduction to defining attributes in Excel or directly
 in recipe YAML, see [`extract_ai_user_guide.md`](extract_ai_user_guide.md).
 
-The packaged defaults and base prompt live in
-`wrangles/ai_defaults.yml`. Set `WRANGLES_AI_CONFIG` to the path of a
-versioned replacement YAML file to override the complete configuration.
-Version 2 separates the provider/model catalog from operation settings. See
-[AI model configuration](ai_configuration.md) for structure, model-default roles,
-and compatibility with existing version-1 override files.
+The **External API Registry** (ExAPI Registry) in `wrangles/ai_defaults.yml` supplies the packaged defaults and base prompt. Set `WRANGLES_AI_CONFIG` to a complete v4 replacement to customize them. [AI model configuration](ai_configuration.md)
 
-## Runtime defaults
+## Runtime Defaults
 
 - Provider: `openai`
 - Protocol: `responses`
@@ -25,9 +20,8 @@ Recipes and Python calls can override these settings individually. Saved XL
 models and recipe outputs are compiled through the same definition compiler.
 
 When `threads` is omitted, the call uses
-`operations.extract.ai.defaults.default_concurrency` in version 2.
+`operations.extract.ai.defaults.default_concurrency` from the ExAPI Registry.
 An explicit `threads` value can raise or lower concurrency for that call.
-Version-1 files continue to use `extract_ai.default_concurrency`.
 
 Each retry receives the full configured timeout. Queued rows and retry delays
 do not consume that timeout, so a complete batch can take much longer than one

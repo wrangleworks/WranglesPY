@@ -1,6 +1,6 @@
 version: 4
 
-# Pilot operations select defaults under callers. Unmigrated operations retain v2 roles.
+# External API Registry (ExAPI Registry). Caller actions select API bindings; model roles supply operation defaults.
 providers:
   openai:
     apis:
@@ -51,7 +51,7 @@ providers:
         status: active
         default_for: []
 
-      # Older OpenAI models; status records each model's catalog lifecycle.
+      # Older OpenAI models; status records each model's lifecycle.
       gpt-5.4-mini:
         status: deprecated
         default_for: []
@@ -80,9 +80,10 @@ providers:
           text.verbosity: []
 
   google:
-    endpoints:
-      # The SDK adds /{api_version}/models/{model}:generateContent.
-      base_url: https://generativelanguage.googleapis.com
+    apis:
+      generate_content:
+        # The SDK appends /{api_version}/models/{model}:generateContent.
+        endpoint: https://generativelanguage.googleapis.com
     documentation:
       model_cards: https://deepmind.google/models/model-cards/
     models:
@@ -119,8 +120,9 @@ providers:
         supported_values:
           thinking_level: [low, medium, high]
   jina:
-    endpoints:
-      embeddings: https://api.jina.ai/v1/embeddings
+    apis:
+      embeddings:
+        endpoint: https://api.jina.ai/v1/embeddings
     documentation:
       model_cards: https://jina.ai/models
     # Existing Jina callers supply their model explicitly.
@@ -198,8 +200,9 @@ providers:
           additionalProperties: true
 
   huggingface:
-    endpoints:
-      hf_inference: https://router.huggingface.co/hf-inference/models
+    apis:
+      hf_inference:
+        endpoint: https://router.huggingface.co/hf-inference/models
     documentation:
       api: https://huggingface.co/docs/inference-providers/en/providers/hf-inference
     # The generic task wrangle requires an explicit model; no task-wide default.

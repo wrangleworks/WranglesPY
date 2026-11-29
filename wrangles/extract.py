@@ -447,7 +447,7 @@ def ai(
             if reasoning is not None
             else saved_reasoning or policy.get("reasoning", {"effort": "none"})
         )
-        # Do not infer reasoning support from a model name or catalog. New
+        # Do not infer reasoning support from a model name or ExAPI Registry entry. New
         # models must not silently fall back to the provider's reasoning default.
         payload["reasoning"] = {"effort": "none", **configured_reasoning}
         if _openai_responses.supports_verbosity(model, configured_verbosity):
@@ -545,7 +545,7 @@ def ai(
         **kwargs
     }
 
-    # The catalog and public arguments use Responses-style names. Translate
+    # The ExAPI Registry and public arguments use Responses-style names. Translate
     # their effective values for the legacy endpoint instead of dropping them.
     explicit_effort = kwargs.pop("reasoning_effort", None)
     configured_reasoning = (

@@ -66,9 +66,9 @@ def configured_ai(monkeypatch, tmp_path):
         "temperature": 0,
         "retries": 1,
     })
-    config["providers"]["openai"]["endpoints"]["embeddings"] = "https://openai.example/embeddings"
-    config["providers"]["jina"]["endpoints"]["embeddings"] = "https://jina.example/embeddings"
-    config["providers"]["google"]["endpoints"]["base_url"] = "https://google.example/gemini"
+    config["providers"]["openai"]["apis"]["embeddings"]["endpoint"] = "https://openai.example/embeddings"
+    config["providers"]["jina"]["apis"]["embeddings"]["endpoint"] = "https://jina.example/embeddings"
+    config["providers"]["google"]["apis"]["generate_content"]["endpoint"] = "https://google.example/gemini"
     path = tmp_path / "ai.yml"
 
     def save():
@@ -362,14 +362,8 @@ def test_embeddings_uses_task_enum_from_override_catalog(configured_ai, embeddin
     assert [call["json"]["task"] for call in embedding_transport] == ["custom-default", "custom-query"]
 
 
-@pytest.mark.parametrize("legacy_config", [False, True])
 @pytest.mark.parametrize("task", [None, "separation"])
-def test_embeddings_legacy_jina_task_compatibility(configured_ai, embedding_transport, legacy_config, task):
-    config, save = configured_ai
-    if legacy_config:
-        config.clear()
-        config.update({"version": 1, "extract_ai": {"model": "gpt-6-luna"}})
-        save()
+def test_embeddings_jina_v3_task_values(configured_ai, embedding_transport, task):
     openai.embeddings("hello", "fake-key", provider="jina", model="jina-embeddings-v3", task=task)
     body = embedding_transport[0]["json"]
     if task is None:
@@ -593,7 +587,7 @@ def test_google_direct_client_reads_changed_config_each_call(configured_ai, goog
     config["operations"]["search.retrieve_link_content"]["defaults"].update({
         "temperature": 0.7, "request_timeout_seconds": 4, "retries": 0, "api_version": "v1",
     })
-    config["providers"]["google"]["endpoints"]["base_url"] = "https://alternate.example/gemini"
+    config["providers"]["google"]["apis"]["generate_content"]["endpoint"] = "https://alternate.example/gemini"
     save()
     client.retrieve("https://product.example/two")
     assert [request["config"]["temperature"] for request in google_transport["requests"]] == [0, 0.7]
@@ -717,7 +711,7 @@ def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, mo
     config, save = configured_ai
     base_url = "https://proxy.example/google" if custom_endpoint else "https://generativelanguage.googleapis.com"
     version = "v1" if custom_endpoint else "v1beta"
-    config["providers"]["google"]["endpoints"]["base_url"] = base_url
+    config["providers"]["google"]["apis"]["generate_content"]["endpoint"] = base_url
     config["operations"]["search.retrieve_link_content"]["defaults"]["api_version"] = version
     config["operations"]["search.retrieve_link_content"]["defaults"].pop("temperature")
     config["providers"]["google"]["models"]["gemini-3.8-flash"]["defaults"]["temperature"] = 0.17

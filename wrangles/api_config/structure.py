@@ -1,7 +1,9 @@
-"""Versioned Registry schemas and the provider interfaces supported by each action."""
+"""External API Registry schema and the provider interfaces supported by each action."""
 
 from jsonschema import Draft202012Validator
 
+
+CURRENT_SCHEMA_VERSION = 4
 
 _NAME = {"type": "string", "minLength": 1, "pattern": r"^\S+$"}
 _NAMES = {"type": "array", "uniqueItems": True, "items": _NAME}
@@ -31,7 +33,7 @@ _DEFAULTS = _object({**_NO_BINDING_METADATA, "parameters": _object(_NO_BINDING_M
 _SELECTION = _object({"provider": _NAME, "api": _NAME, "model": _NAME, "routed_via": _ROUTE},
                      ("provider", "api"))
 # Billing IDs are opaque public identifiers. Reject secret-key prefixes, templates,
-# whitespace and secret-store paths before a Registry can be exported.
+# whitespace and secret-store paths before exporting the ExAPI Catalog.
 _KEY_ID = {"type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9]",
            "not": {"pattern": r"[^A-Za-z0-9._-]|^[sS][kK]-|^[A-Z0-9_]*(?:API_KEY|AUTH_KEY|TOKEN|SECRET)$"}}
 _CREDENTIAL_SOURCES = {
@@ -40,32 +42,20 @@ _CREDENTIAL_SOURCES = {
 }
 
 
-def _registry_schema(version):
-    if version == 3:
-        actions = {"ai.decisions": ("wrangle.execute",), "search.ai_mode": ("wrangle.execute",)}
-        binding = _ROUTE
-        legacy_operation = True
-        defaults = {"type": "object"}
-        excluded = {}
-        model_fields = {}
-    else:
-        actions = INTERFACES
-        binding = _object({**_ROUTE["properties"], "key_id": _KEY_ID,
-                           "credential_sources": _CREDENTIAL_SOURCES}, ("provider", "api"))
-        # Unmigrated operations declare their single provider/protocol directly.
-        legacy_operation = _object({"credential_sources": _CREDENTIAL_SOURCES, "key_id": False,
-                                    "defaults": _DEFAULTS}, extras=True)
-        defaults = _DEFAULTS
-        excluded = _NO_BINDING_METADATA
-        model_fields = {"protocol_defaults": _mapping(defaults)}
-
-    settings = {"defaults": defaults, "parameter_schema": {"type": "object"}}
+def _registry_schema():
+    binding = _object({**_ROUTE["properties"], "key_id": _KEY_ID,
+                       "credential_sources": _CREDENTIAL_SOURCES}, ("provider", "api", "credential_sources"))
+    model_operation = _object({
+        "provider": _NAME, "protocol": _NAME, "requires_model": {"type": "boolean"},
+        "credential_sources": _CREDENTIAL_SOURCES, "defaults": _DEFAULTS,
+    }, ("provider", "protocol", "credential_sources"))
+    settings = {"defaults": _DEFAULTS, "parameter_schema": {"type": "object"}}
     api = _object({
         **settings, "endpoint": _NAME, "fixed_query": _mapping({"type": "string"}),
         "public_parameters": _NAMES, "public_definitions": _NAMES,
     }, ("endpoint",))
     model = _object({
-        **settings, **excluded, **model_fields, "apis": _NAMES,
+        **settings, **_NO_BINDING_METADATA, "protocol_defaults": _mapping(_DEFAULTS), "apis": _NAMES,
         "status": {"enum": ["active", "deprecated", "retired"]},
         "routed_via": _object({"provider": _NAME, "api": _NAME, "request_model": _NAME},
                               ("provider", "api", "request_model")),
@@ -78,23 +68,23 @@ def _registry_schema(version):
     def operations(value, *, extras=False):
         return _object({
             name: _object({"actions": _object(dict.fromkeys(names, value))}, ("actions",))
-            for name, names in actions.items()
+            for name, names in INTERFACES.items()
         }, extras=extras)
 
     return _object({
-        "version": {"const": version},
-        "providers": _mapping(_object({**excluded, "apis": _mapping(api), "models": _mapping(model)}, extras=True)),
-        "operations": operations(policy, extras=legacy_operation),
+        "version": {"const": CURRENT_SCHEMA_VERSION},
+        "providers": _mapping(_object({"apis": _mapping(api), "models": _mapping(model),
+                                       "documentation": _mapping(_NAME)})),
+        "operations": operations(policy, extras=model_operation),
         "callers": _object({"wranglespy": _object({"operations": operations(cell)}, ("operations",))}),
     }, ("version", "providers", "operations", "callers"))
 
 
-_SCHEMAS = {version: Draft202012Validator(_registry_schema(version)) for version in (3, 4)}
-CURRENT_SCHEMA_VERSION = max(_SCHEMAS)
+_VALIDATOR = Draft202012Validator(_registry_schema())
 
 
 def validate_structure(config):
-    error = next(_SCHEMAS[config["version"]].iter_errors(config), None)
+    error = next(_VALIDATOR.iter_errors(config), None)
     if error:
         location = ".".join(map(str, error.absolute_path)) or "configuration"
-        raise ValueError(f"Invalid API configuration at {location} ({error.validator}).")
+        raise ValueError(f"Invalid ExAPI Registry at {location} ({error.validator}).")

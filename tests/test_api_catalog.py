@@ -197,7 +197,7 @@ def test_replacement_changes_default_route_alternative_settings_and_alias_cache(
         "selection": "caller", "request_timeout_seconds": "model", "retries": "caller", "decimals": "explicit", "cache.enabled": "explicit",
     }
     wrangles.ai.answers("part", QUESTIONS)
-    wrangles.ai.decisions("part", QUESTIONS, provider="openrouter", protocol="systemone", model="microsoft/custom-deployment")
+    wrangles.ai.decisions("part", QUESTIONS, provider="openrouter", protocol="decisions", model="microsoft/custom-deployment")
     assert len(network) == 1
     url, body, key, timeout = network[0]
     assert (url, body["model"], key, timeout) == ("decisions.example/alpha", "microsoft/custom-deployment", "Bearer offline-openrouter", 4)
@@ -277,41 +277,6 @@ def test_validation_and_offline_public_projection(replace):
         api_config.export_catalog()
 
 
-def test_legacy_roles_missing_cells_and_dated_models(replace, network):
-    packaged_version = api_config.load_snapshot().version
-    legacy = ai_config.load()
-    models = legacy["providers"]["typesafe"]["models"]
-    models[JEV["model"]]["default_for"].remove("ai.answers")
-    models["jev-team"] = {"status": "active", "default_for": ["ai.answers"],
-                          "protocol_defaults": {"systemone": {"request_timeout_seconds": 6}}}
-    del legacy["operations"]["ai.answers"]["defaults"]["request_timeout_seconds"]
-    replace(legacy)
-    public = api_config.export_catalog()
-    assert public["schema_version"] == packaged_version
-    assert public["configuration"]["version"] == 2
-    assert action(public, DECISIONS)["default_selection"]["model"] == "jev-team"
-    assert action(public, SEARCH)["default_selection"] == AI_MODE
-    wrangles.ai.decisions("part", QUESTIONS)
-    wrangles.ai.answers("part", QUESTIONS, model="jev-team-2025-01-01")
-    assert [(body["model"], timeout) for _, body, _, timeout in network] == [("jev-team", 6), ("jev-team-2025-01-01", 6)]
-    del legacy["operations"]["ai.answers"]
-    for provider in legacy["providers"].values():
-        for entry in provider["models"].values():
-            entry["default_for"] = [name for name in entry.get("default_for", []) if name != "ai.answers"]
-    replace(legacy)
-    assert set(api_config.export_catalog()["callers"]["wranglespy"]["operations"]) == {SEARCH, TRANSLATE}
-    assert api_config.resolve(TRANSLATE, parameters={"target_language": "DE"}).choice.selection() == DEEPL
-    with pytest.raises(ValueError, match="No AI operation"):
-        api_config.resolve("ai.answers")
-    replace({"version": 1, "extract_ai": {"model": "legacy-extractor"}})
-    public = api_config.export_catalog()
-    assert public["schema_version"] == packaged_version
-    assert public["configuration"]["version"] == 1
-    assert action(public, DECISIONS)["default_selection"] == JEV
-    assert api_config.resolve(SEARCH).choice.selection() == AI_MODE
-    assert action(public, TRANSLATE)["default_selection"] == DEEPL
-
-
 def test_partial_object_constraints_and_complete_scalar_defaults(replace):
     config = api_config.load_snapshot().config
     cell = action(config, SEARCH)
@@ -357,6 +322,7 @@ def test_complete_replacement_and_cli_revision_paths(replace, tmp_path, monkeypa
 
 def test_snapshot_cannot_be_changed_through_returned_values():
     snapshot = api_config.load_snapshot()
+    assert ai_config.load() == snapshot.config
     baseline = api_config.export_catalog(snapshot)
     snapshot.config["callers"].clear()
     resolved = api_config.resolve(SEARCH, snapshot=snapshot)
@@ -421,7 +387,7 @@ def test_packaged_registry_declares_provisioning_for_every_provider_binding():
             for binding in policy["compatible_apis"]:
                 assert binding["credential_sources"] == (service if service_only else shared), (operation, name)
     assert "credential_sources" not in json.dumps(api_config.export_catalog(snapshot))
-    assert "credential_sources" not in json.dumps(ai_config.load())
+    assert ai_config.load() == snapshot.config
 
 
 @pytest.mark.parametrize("operation", ["extract.ai", SEARCH])
@@ -459,17 +425,17 @@ def test_provisioning_cannot_be_supplied_in_runtime_defaults(replace, operation)
         api_config.load_snapshot()
 
 
-def test_fixed_key_id_requires_a_single_service_credential_when_sources_are_declared(replace):
+def test_fixed_key_id_requires_a_declared_service_credential(replace):
     config = api_config.load_snapshot().config
     binding = config["operations"][SEARCH]["actions"]["run"]["compatible_apis"][0]
     binding["key_id"] = "example-billing-id"
     replace(config)
     with pytest.raises(ValueError, match="fixed key_id"):
         api_config.export_catalog()
-    # Earlier v4 files could already describe a fixed key without naming its store.
     del binding["credential_sources"]
     replace(config)
-    assert action(api_config.export_catalog(), SEARCH)["choices"][0]["key_id"] == "example-billing-id"
+    with pytest.raises(ValueError, match="compatible_apis"):
+        api_config.export_catalog()
 
 
 def test_key_id_is_metadata_only_on_the_matching_transport_choice(replace, network):
@@ -524,53 +490,29 @@ def test_reject_ambiguous_and_misplaced_key_ids(replace):
         api_config.export_catalog()
 
 
-def test_v3_replacement_uses_its_own_run_policy_and_exports_current_catalog(replace, network):
+@pytest.mark.parametrize("version", [1, 2, 3, 5, None, True, 4.0])
+def test_all_readers_reject_unsupported_registry_versions(replace, tmp_path, monkeypatch, version):
     config = api_config.load_snapshot().config
-    packaged_version = config["version"]
-    config["version"] = 3
-    for name in ("notes", "lookup.semantic", TRANSLATE):
-        del config["operations"][name]
-    del config["providers"]["deepl"]
-    for entry in config["operations"].values():
-        entry.pop("credential_sources", None)
-    callers = config["callers"]["wranglespy"]["operations"]
-    del callers[TRANSLATE]
-    for op in (DECISIONS, SEARCH):
-        for binding in config["operations"][op]["actions"]["run"]["compatible_apis"]:
-            del binding["credential_sources"]
-        for section in (config["operations"], callers):
-            actions = section[op]["actions"]
-            actions["wrangle.execute"] = actions.pop("run")
-    del callers[SEARCH]
-    callers[DECISIONS]["actions"]["wrangle.execute"]["default_selection"] = MICROSOFT
-    path = replace(config)
-    source = api_config.load_snapshot()
-    assert source.config == config and source.version == 3
-    catalog = api_config.export_catalog(source)
-    assert catalog["schema_version"] == packaged_version
-    assert catalog["configuration"] == {"version": 3, "source": "replacement", "revision": sha256(path.read_bytes()).hexdigest()}
-    assert set(catalog["callers"]["wranglespy"]["operations"]) == {DECISIONS, TRANSLATE}
-    assert action(catalog, TRANSLATE)["default_selection"] == DEEPL
-    assert api_config.resolve(TRANSLATE, parameters={"target_language": "DE"}).choice.selection() == DEEPL
-    assert set(catalog["callers"]["wranglespy"]["operations"][DECISIONS]["actions"]) == {"run"}
-    assert action(catalog, DECISIONS)["default_selection"]["model"] == MICROSOFT["model"]
-    assert api_config.resolve(DECISIONS, action="wrangle.execute").choice.model == MICROSOFT["model"]
-    assert ai_config.load()["operations"]["ai.answers"]["provider"] == "openrouter"
-    wrangles.ai.answers("part", QUESTIONS)
-    assert network[0][1]["model"] == "microsoft/microsoft-decision-1"
+    config["version"] = version
+    source = replace(config)
+    output = tmp_path / "catalogs"
+    monkeypatch.setattr(sys, "argv", ["wrangles-api-catalog", "--config", str(source), "--output-dir", str(output)])
+    for reader in (ai_config.load, api_config.load_snapshot, api_config.export_catalog, generate):
+        with pytest.raises(ValueError, match="unsupported version.*Expected 4"):
+            reader()
+    assert not output.exists()
+
+
+def test_action_names_are_used_as_written():
     with pytest.raises(ValueError, match="No API selection"):
-        wrangles.search.ai_mode("unavailable")
-    config["operations"][DECISIONS]["actions"]["wrangle.execute"]["compatible_apis"][0]["key_id"] = "key_example"
-    replace(config)
-    with pytest.raises(ValueError, match="compatible_apis"):
-        api_config.export_catalog()
+        api_config.resolve(DECISIONS, action="wrangle.execute")
 
 
 @pytest.mark.parametrize(("operation", "old", "invalid"), [
     (DECISIONS, "run", "wrangle.execute"), (SEARCH, "run", "fly"),
     ("lookup.semantic", "edit", "index.build"), ("notes", "summarize", "edit"),
 ])
-def test_v4_rejects_unsupported_action_names(replace, operation, old, invalid):
+def test_rejects_unsupported_action_names(replace, operation, old, invalid):
     config = api_config.load_snapshot().config
     actions = config["operations"][operation]["actions"]
     actions[invalid] = actions.pop(old)

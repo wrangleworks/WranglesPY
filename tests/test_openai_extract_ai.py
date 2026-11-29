@@ -1499,17 +1499,13 @@ def test_extract_resolves_protocol_runtime_defaults_before_request(monkeypatch, 
 
 
 @pytest.mark.parametrize("retries", [None, 0])
-def test_v1_chat_preserves_temperature_and_resolves_retries(monkeypatch, tmp_path, retries):
-    override = tmp_path / "ai.yml"
-    override.write_text(json.dumps({
-        "version": 1,
-        "extract_ai": {
-            "model": "gpt-4o-mini", "protocol": "chat_completions",
-            "endpoints": {"chat_completions": "https://api.openai.com/v1/chat/completions"},
-        },
-    }), encoding="utf-8")
-    monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))
-    ai_config.clear_cache()
+def test_chat_preserves_temperature_and_resolves_retries(monkeypatch, extraction_config, retries):
+    config, save = extraction_config
+    models = config["providers"]["openai"]["models"]
+    models["gpt-6-luna"]["default_for"].remove("extract.ai")
+    models["gpt-4o-mini"]["default_for"] = ["extract.ai"]
+    config["operations"]["extract.ai"]["protocol"] = "chat_completions"
+    save()
     calls = []
 
     def chatgpt(data, api_key, settings, url, timeout, retries):
@@ -1528,77 +1524,16 @@ def test_v1_chat_preserves_temperature_and_resolves_retries(monkeypatch, tmp_pat
         ai_config.clear_cache()
 
 
-def test_ai_config_can_be_overridden(monkeypatch, tmp_path):
-    override = tmp_path / "ai.yml"
-    override.write_text(
-        "\n".join([
-            "version: 1",
-            "extract_ai:",
-            "  provider: openai",
-            "  protocol: responses",
-            "  model: custom-model",
-        ]),
-        encoding="utf-8",
-    )
-
-    monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))
-    ai_config.clear_cache()
-    try:
-        assert ai_config.extract_ai()["model"] == "custom-model"
-        assert ai_config.model_capabilities("gpt-6-luna")["reasoning"] is True
-    finally:
-        ai_config.clear_cache()
-
-
-def test_ai_config_capability_overrides(monkeypatch, tmp_path):
-    override = tmp_path / "ai.yml"
-    override.write_text(json.dumps({
-        "version": 1,
-        "extract_ai": {"model": "custom-model"},
-        "model_capabilities": {
-            "custom-model": {"reasoning": True, "reasoning_none": False},
-            "gpt-6-luna": {"reasoning_none": False},
-            "gpt-6-luna-2026-09-25": {"reasoning": False},
-            "gpt-5": {"reasoning": False, "low_verbosity": False},
-        },
-    }), encoding="utf-8")
-    monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))
-    ai_config.clear_cache()
-    try:
-        responses = extract._openai_responses
-        assert responses.supports_reasoning("custom-model") is True
-        assert responses.supports_reasoning_effort("custom-model", "low") is True
-        assert responses.supports_reasoning_effort("custom-model", "none") is False
-        assert responses.supports_low_verbosity("custom-model") is False
-        assert responses.supports_reasoning("gpt-6-luna") is True
-        assert responses.supports_reasoning_effort("gpt-6-luna", "none") is False
-        assert responses.supports_reasoning("gpt-6-luna-2026-09-25") is False
-        assert responses.supports_reasoning("gpt-5") is False
-        assert responses.supports_low_verbosity("gpt-5") is False
-        flags = ai_config.model_capabilities("gpt-6-luna")
-        flags["reasoning"] = False
-        assert ai_config.model_capabilities("gpt-6-luna")["reasoning"] is True
-    finally:
-        ai_config.clear_cache()
-
-
-@pytest.mark.parametrize("capabilities", [
-    [], {"model": []}, {"model": {"reasoning": "false"}},
-    {"model": {"unknown_flag": True}},
-])
-def test_ai_config_rejects_invalid_capabilities(monkeypatch, tmp_path, capabilities):
-    override = tmp_path / "ai.yml"
-    override.write_text(json.dumps({
-        "version": 1, "extract_ai": {"model": "custom-model"},
-        "model_capabilities": capabilities,
-    }), encoding="utf-8")
-    monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))
-    ai_config.clear_cache()
-    try:
-        with pytest.raises(ValueError, match="model_capabilities"):
-            ai_config.load()
-    finally:
-        ai_config.clear_cache()
+def test_extraction_uses_registry_model_capabilities(extraction_config):
+    config, save = extraction_config
+    config["providers"]["openai"]["models"]["team-model"] = {
+        "status": "active", "supported_values": {"reasoning.effort": ["low"], "text.verbosity": []},
+    }
+    save()
+    responses = extract._openai_responses
+    assert responses.supports_reasoning_effort("team-model", "low")
+    assert not responses.supports_reasoning_effort("team-model", "none")
+    assert not responses.supports_low_verbosity("team-model")
 
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
@@ -1612,21 +1547,15 @@ def test_ai_config_rejects_invalid_capabilities(monkeypatch, tmp_path, capabilit
     ],
 )
 def test_extract_ai_resolves_default_concurrency_and_thread_override(
-    monkeypatch, tmp_path, protocol, configured_concurrency, threads, expected_workers
+    monkeypatch, extraction_config, protocol, configured_concurrency, threads, expected_workers
 ):
-    override = tmp_path / "ai.yml"
-    policy = {
-        "provider": "openai",
-        "model": "custom-model",
-        "endpoints": {
-            "responses": "https://api.openai.com/v1/responses",
-            "chat_completions": "https://api.openai.com/v1/chat/completions",
-        },
-        "prompt": {"instructions": "Extract the requested fields from the input."},
-    }
-    if configured_concurrency is not None:
-        policy["default_concurrency"] = configured_concurrency
-    override.write_text(json.dumps({"version": 1, "extract_ai": policy}), encoding="utf-8")
+    config, save = extraction_config
+    defaults = config["operations"]["extract.ai"]["defaults"]
+    if configured_concurrency is None:
+        defaults.pop("default_concurrency")
+    else:
+        defaults["default_concurrency"] = configured_concurrency
+    save()
 
     workers = []
     calls = []
@@ -1636,7 +1565,6 @@ def test_extract_ai_resolves_default_concurrency_and_thread_override(
         workers.append(kwargs["max_workers"])
         return original_executor(**kwargs)
 
-    monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))
     monkeypatch.setattr(ai_cache._futures, "ThreadPoolExecutor", executor)
     monkeypatch.setattr(
         extract._openai_responses._requests,

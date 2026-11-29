@@ -44,6 +44,10 @@
   After every legacy change is recovered, superseded, or intentionally
   abandoned, archive or delete the legacy branch.
 
+## External API Terminology
+
+Use **External API Registry** for the maintained YAML and **External API Catalog** for its generated JSON on first mention. Use **ExAPI Registry** and **ExAPI Catalog** thereafter. The Wrangles Registry identifies executable wrangles and is a separate resource.
+
 ## Container ownership
 
 - The repository-root `dockerfile` builds the WranglesPY CI test image published

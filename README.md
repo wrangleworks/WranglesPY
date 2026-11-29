@@ -1,6 +1,7 @@
 # Wrangles
 
 Full documentation available at [wrangles.io](https://wrangles.io/python).
+For provider selection and configuration, see the [External API Registry and External API Catalog guide](docs/api_configuration.md).
 
 ## Local AI agents and Skills (optional)
 

@@ -168,7 +168,7 @@ class GeminiURLContextClient:
             client = self.genai.Client(
                 api_key=self.api_key, 
                 http_options=self.types.HttpOptions(
-                    base_url=policy.get("endpoints", {}).get("base_url"),
+                    base_url=policy["endpoints"]["generate_content"],
                     api_version=policy.get("api_version", "v1beta"),
                     timeout=timeout * 1000,
                     retry_options=self.types.HttpRetryOptions(

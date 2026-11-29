@@ -1,4 +1,4 @@
-"""Export public caller choices from the same resolution layers as execution."""
+"""Generate the External API Catalog from the External API Registry used at runtime."""
 
 import argparse
 import json
@@ -9,8 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from .. import ai_config
 from .parameters import public_schema
-from .resolver import ACTION, LEGACY_RUN, _effective, _members, _default, choices, load_snapshot
-from .structure import CURRENT_SCHEMA_VERSION
+from .resolver import _effective, _members, _default, choices, load_snapshot
 
 
 def _public_choice(config, choice, cell, policy):
@@ -41,7 +40,7 @@ def _public_choice(config, choice, cell, policy):
 
 
 def export_catalog(snapshot=None):
-    """Build one distributable catalog. Omit private transport and schema metadata."""
+    """Build the ExAPI Catalog. Omit private transport and schema metadata."""
     snap = snapshot if snapshot is not None else load_snapshot()
     config = snap._config
     callers = {}
@@ -58,10 +57,9 @@ def export_catalog(snapshot=None):
                 options = choices(config, operation, policy, action)
                 entry = {"choices": [_public_choice(config, option, cell, policy) for option in options
                                      if option.status != "retired"]}
-                if "default_selection" in cell:
-                    entry["default_selection"] = _default(options, cell["default_selection"]).selection()
-                actions[ACTION if action == LEGACY_RUN else action] = entry
-    return {"schema_version": CURRENT_SCHEMA_VERSION, "package_version": version("wrangles"),
+                entry["default_selection"] = _default(options, cell["default_selection"]).selection()
+                actions[action] = entry
+    return {"schema_version": snap.version, "package_version": version("wrangles"),
             "configuration": {"source": snap.source, "version": snap.version, "revision": snap.revision},
             "callers": callers}
 
@@ -92,7 +90,7 @@ def main():
             os.link(path, target)
         except FileExistsError:
             if target.read_bytes() != data:
-                parser.exit(1, "A different catalog already exists for this package and configuration revision.\n")
+                parser.exit(1, "A different ExAPI Catalog already exists for this package and configuration revision.\n")
     finally:
         path.unlink(missing_ok=True)
     print(target)

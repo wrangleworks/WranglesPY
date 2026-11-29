@@ -17,7 +17,6 @@ class _Default(Enum):
 
 INHERIT = _Default.INHERIT
 ACTION = "run"
-LEGACY_RUN = "wrangle.execute"
 DECISIONS = "ai.decisions"
 SEARCH = "search.ai_mode"
 TRANSLATE = "translate"
@@ -35,13 +34,15 @@ class Snapshot:
     _config: dict
     source: str
     revision: str
-    version: int
-    _legacy_config: dict | None = None
+
+    @property
+    def version(self):
+        return self._config["version"]
 
     @property
     def config(self):
         """A copy for inspection or authoring a new replacement file."""
-        return deepcopy(self._legacy_config if self.version == 3 else self._config)
+        return deepcopy(self._config)
 
 
 @dataclass
@@ -75,23 +76,15 @@ class Resolution:
 
 
 def load_snapshot(path=None):
-    from .legacy import from_legacy
     path = Path(path if path is not None else ai_config.config_path()).resolve()
     config, digest = ai_config._read_config(str(path))
     packaged = path == ai_config._PACKAGED_CONFIG.resolve()
-    version = config["version"]
-    legacy = config if version in (2, 3) else None
-    if version < 4:
-        standard, _ = ai_config._read_config(str(ai_config._PACKAGED_CONFIG.resolve()))
-        config = from_legacy(config, standard)
-    return Snapshot(config, "packaged" if packaged else "replacement", digest, version, legacy)
+    return Snapshot(config, "packaged" if packaged else "replacement", digest)
 
 
 def _members(config, operation, caller, action):
     if operation not in config["operations"]:
         raise ValueError(f"No AI operation {operation!r} is configured.")
-    if config.get("version") == 3 and action == ACTION:
-        action = LEGACY_RUN
     try:
         cell = config["callers"][caller]["operations"][operation]["actions"][action]
         policy = config["operations"][operation]["actions"][action]
@@ -102,13 +95,13 @@ def _members(config, operation, caller, action):
 
 def choices(config, operation, policy, action=ACTION):
     result = []
-    supported = INTERFACES[operation][ACTION if action == LEGACY_RUN else action]
+    supported = INTERFACES[operation][action]
     seen = set()
     for reference in policy["compatible_apis"]:
         transport, api = reference["provider"], reference["api"]
         if operation == TRANSLATE and "key_id" in reference:
             raise ValueError("Hosted Translate may use a customer credential and cannot declare a fixed key_id.")
-        if "customer" in reference.get("credential_sources", {}):
+        if "customer" in reference["credential_sources"]:
             if (operation, action) in SERVICE_ACTIONS:
                 raise ValueError(f"{operation}/{action} requires service-managed credential_sources.")
             if "key_id" in reference:
@@ -154,8 +147,7 @@ def _select(options, selection, operation, provider, model, api):
     if provider is not None and not candidates:
         raise ValueError(f"No AI provider {provider!r} for this operation; specify model explicitly on a configured route.")
     if api is not None:
-        candidates = [c for c in candidates if c.api == api or
-                      (c.transport == "openrouter" and provider in (None, "openrouter") and api == "systemone")]
+        candidates = [c for c in candidates if c.api == api]
     if model is not None:
         matches = [c for c in candidates if model in (c.model, c.request_model)]
         if matches:
@@ -163,8 +155,7 @@ def _select(options, selection, operation, provider, model, api):
         else:
             if any(model in (c.model, c.request_model) for c in options):
                 raise ValueError(f"The selected model is incompatible with this provider/API for {operation}.")
-            # Legacy decision calls allow an unlisted wire model on a supported
-            # transport. It does not become a selectable catalog entry.
+            # An explicit wire model can use the selected Decisions transport.
             base = default if default in candidates else next(iter(candidates), None)
             if operation != DECISIONS or base is None or provider not in (None, base.transport):
                 raise ValueError(f"Unsupported model for {operation}.")
@@ -188,12 +179,10 @@ def _apply(result, values, provenance, source, prefix=""):
         provenance[path] = source
 
 
-def _effective(config, choice, cell, policy, overrides, parameters, partial, legacy_model_defaults=None):
+def _effective(config, choice, cell, policy, overrides, parameters, partial):
     provider = config["providers"][choice.transport]
     api = provider["apis"][choice.api]
     model = config["providers"].get(choice.provider, {}).get("models", {}).get(choice.model, {})
-    if legacy_model_defaults is not None:
-        model = {"defaults": legacy_model_defaults}
     settings, provenance, schemas = {}, {}, []
     for source, layer in (("api", api), ("model", model), ("operation", policy), ("caller", cell)):
         values = layer.get("defaults", {})
@@ -208,19 +197,17 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial, leg
     params = ai_config._object(settings.pop("parameters", {}), "defaults.parameters")
     parameters = ai_config._object(parameters, "parameters")
     if choice.transport == "deepl" and params:
-        raise ValueError("Translate languages are request kwargs and cannot be Registry defaults.")
+        raise ValueError("Translate languages are request kwargs and cannot be ExAPI Registry defaults.")
     if choice.transport == "serpapi":
         from ..search._ai_mode import request_parameters
         _apply(params, request_parameters(parameters, keep_omissions=True), provenance, "explicit", "parameters.")
         params = request_parameters(params)
-        # Preserve the adapter's fixed-field precedence for legacy kwargs.
+        # The adapter supplies the query and engine.
         for key in ("engine", "q"):
             params.pop(key, None)
     elif (choice.transport, choice.api) in INTERFACES[DECISIONS][ACTION]:
-        if parameters or (params and legacy_model_defaults is None):
+        if parameters or params:
             raise ValueError("Decision requests accept state, questions and the selected model only.")
-        # Older decision models may carry unused parameter metadata.
-        params = {}
     else:
         _apply(params, parameters, provenance, "explicit", "parameters.")
     if BINDING_METADATA.intersection(key.lower() for key in settings):
@@ -251,22 +238,14 @@ def resolve(operation, *, caller="wranglespy", action=ACTION, provider=None, api
             model=None, overrides=None, parameters=None, snapshot=None):
     """Resolve one invocation. Provider parameters and Wrangles controls stay separate."""
     operation = DECISIONS if operation == "ai.answers" else operation
-    if action == LEGACY_RUN:
-        action = ACTION
     snap = snapshot if snapshot is not None else load_snapshot()
     config = snap._config
     cell, policy = _members(config, operation, caller, action)
     if set(overrides or {}).difference(CONTROLS.get(operation, ())):
         raise ValueError(f"Unsupported Wrangles override for {operation}.")
     options = choices(config, operation, policy, action)
-    legacy_defaults = None
-    if operation == DECISIONS and snap.version == 2:
-        from .legacy import select_decision
-        choice, legacy_defaults = select_decision(snap._legacy_config, options, provider, api, model)
-    else:
-        choice = _select(options, cell["default_selection"], operation, provider, model, api)
-    resolved = _effective(config, choice, cell, policy, overrides or {}, parameters or {},
-                          False, legacy_defaults)
+    choice = _select(options, cell["default_selection"], operation, provider, model, api)
+    resolved = _effective(config, choice, cell, policy, overrides or {}, parameters or {}, False)
     resolved.provenance["selection"] = "explicit" if any(x is not None for x in (provider, api, model)) else "caller"
     return resolved
 
@@ -291,7 +270,7 @@ def validate_config(config):
                 raise ValueError("key_id and credential_sources cannot be fixed query parameters.")
             if name == "serpapi" and api.get("fixed_query", {}).get("engine") != api_name:
                 raise ValueError("Each SerpAPI API must fix its own engine identifier.")
-            if config["version"] == 4 and (name, api_name) == ("deepl", "translate") and (
+            if (name, api_name) == ("deepl", "translate") and (
                 api["endpoint"] != "https://api.deepl.com/v2/translate" or api.get("fixed_query")
                 or set(api.get("public_parameters", ())) - TRANSLATE_PARAMETERS
             ):
@@ -314,16 +293,16 @@ def validate_config(config):
                 raise ValueError("Model references an unknown direct API.")
             if "parameter_schema" in model:
                 check_schema(model["parameter_schema"])
-    if config["version"] == 4:
-        for operation, definition in config["operations"].items():
-            if operation in INTERFACES:
-                for action, policy in definition["actions"].items():
-                    if not choices(config, operation, policy, action):
-                        raise ValueError(f"No provider choices for {operation}/{action}.")
-                    if BINDING_METADATA.intersection(key.lower() for key in policy.get("fixed_query", {})):
-                        raise ValueError("key_id and credential_sources cannot be fixed query parameters.")
-                    if "parameter_schema" in policy:
-                        check_schema(policy["parameter_schema"])
+    ai_config._validate_model_policies(config)
+    for operation, definition in config["operations"].items():
+        if operation in INTERFACES:
+            for action, policy in definition["actions"].items():
+                if not choices(config, operation, policy, action):
+                    raise ValueError(f"No provider choices for {operation}/{action}.")
+                if BINDING_METADATA.intersection(key.lower() for key in policy.get("fixed_query", {})):
+                    raise ValueError("key_id and credential_sources cannot be fixed query parameters.")
+                if "parameter_schema" in policy:
+                    check_schema(policy["parameter_schema"])
     for caller, settings in config["callers"].items():
         for operation, definition in settings["operations"].items():
             for action in definition["actions"]:
