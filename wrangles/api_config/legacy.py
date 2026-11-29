@@ -1,9 +1,9 @@
-"""Translate the two pilot operations at the v1/v2 configuration boundary."""
+"""Adapt older Registry versions to the supported runtime operations."""
 
 from copy import deepcopy
 
 from .. import ai_config
-from .resolver import ACTION, DECISIONS, LEGACY_RUN, SEARCH, Choice, _default, choices
+from .resolver import ACTION, DECISIONS, LEGACY_RUN, SEARCH, TRANSLATE, Choice, _default, choices
 from .structure import INTERFACES
 
 
@@ -17,7 +17,7 @@ def as_v2(config):
             operation.pop("credential_sources", None)
     providers = {}
     for name, data in config["providers"].items():
-        if name == "serpapi":
+        if name == "serpapi" or (name == "deepl" and config["version"] == 4 and not data.get("models")):
             continue
         item = deepcopy(data)
         declared = item.pop("apis", {})
@@ -77,12 +77,26 @@ def select_decision(config, options, provider, api, model):
 def from_legacy(config, standard):
     if config["version"] == 1:
         return standard
-    # AI Mode predated configuration. In v2 it always used the packaged
-    # SerpAPI contract even when an AI-only replacement was installed.
-    result = {"providers": {"serpapi": deepcopy(standard["providers"]["serpapi"])},
-              "operations": {SEARCH: deepcopy(standard["operations"][SEARCH])},
+    if config["version"] == 3:
+        # A v3 file controls both original pilot selections. Translate was already
+        # callable but could not be configured in v3, so inherit only its binding.
+        result = deepcopy(config)
+        result["providers"].setdefault("deepl", {}).setdefault("apis", {})[TRANSLATE] = deepcopy(
+            standard["providers"]["deepl"]["apis"][TRANSLATE])
+        def inherit_run(dest, source):
+            run = source["operations"][TRANSLATE]["actions"][ACTION]
+            dest["operations"][TRANSLATE] = {"actions": {LEGACY_RUN: deepcopy(run)}}
+
+        inherit_run(result, standard)
+        if "wranglespy" in result["callers"]:
+            inherit_run(result["callers"]["wranglespy"], standard["callers"]["wranglespy"])
+        return result
+    # V2 configured AI roles. Both model-free operations retain their packaged behavior.
+    model_free = (SEARCH, TRANSLATE)
+    result = {"providers": {p: deepcopy(standard["providers"][p]) for p in ("serpapi", "deepl")},
+              "operations": {op: deepcopy(standard["operations"][op]) for op in model_free},
               "callers": {"wranglespy": {"operations": {
-                  SEARCH: deepcopy(standard["callers"]["wranglespy"]["operations"][SEARCH])}}}}
+                  op: deepcopy(standard["callers"]["wranglespy"]["operations"][op]) for op in model_free}}}}
     if "ai.answers" not in config["operations"]:
         return result
     original = config["operations"]["ai.answers"]

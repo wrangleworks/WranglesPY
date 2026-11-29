@@ -1,6 +1,6 @@
 # External API Registry and External API Catalog
 
-The **External API Registry** (YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (alias: `ai.answers`) or `search.ai_mode`. The provider API client sends the outbound request. The **External API Catalog** (JSON) is generated from the same Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the Registry alone. [Packaged Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
+The **External API Registry** (YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (alias: `ai.answers`), `search.ai_mode`, or `translate`. The provider API client sends the outbound request. The **External API Catalog** (JSON) is generated from the same Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the Registry alone. [Packaged Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
 ## Using the Python Pilot
 
@@ -10,8 +10,9 @@ The packaged Registry uses `wranglespy` for the `PY` caller. In v4 of the Regist
 | --- | --- | --- |
 | `run` \* `ai.decisions` (alias: `ai.answers`) | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
 | `run` \* `search.ai_mode` | `serpapi / google_ai_mode` | GET the configured search endpoint with the API's `engine=google_ai_mode`, the operation's `output=md` and the input query. The separate `serpapi / google` API identifies classic search. AI Mode has no model selection. |
+| `run` \* `translate` | `deepl / translate` | POST through `/wrangles/translate` with the selected provider and API. `target_language` is a required request kwarg and `source_language` is optional. Both are strings. Wrangles-Translate validates language codes and calls DeepL. [Service contract](https://github.com/wrangleworks/Wrangles-Translate/pull/20) |
 
-Copy the packaged YAML to create a complete v4 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own roles, endpoints and settings for both names. Omitting the v2 `ai.answers` operation key keeps decisions unavailable. Both older versions retain packaged AI Mode search. A v3 replacement keeps its own `wrangle.execute` selections and omissions. The compiler emits these under `run` in the current Catalog. Python also accepts the earlier spelling when calling `resolve()` explicitly.
+Copy the packaged YAML to create a complete v4 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. A v1 replacement uses the packaged pilot choices. A v2 replacement uses its own roles, endpoints and settings for both names. Omitting the v2 `ai.answers` operation key keeps decisions unavailable. Both older versions retain packaged AI Mode search. V1–v3 files predate translation configuration and inherit its packaged binding for the Python caller. For the two original pilot operations, a v3 replacement keeps its own `wrangle.execute` selections and omissions. The compiler emits these under `run` in the current Catalog. Python also accepts the earlier spelling when calling `resolve()` explicitly.
 
 Inspect the settings that a run would use before sending a provider request.
 
@@ -56,7 +57,7 @@ The field records policy. The inventory records the observed deployment and any 
 
 ### Backend Actions and Fixed Key IDs
 
-The Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged Python Catalog lists only the two `run` operations above. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
+The Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged Python Catalog lists the three `run` operations above. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
 
 For example, the following entries belong in a complete v4 replacement for an environment that has verified its lookup trainer’s public OpenAI key ID. The example ID is synthetic.
 
@@ -124,6 +125,6 @@ The XL saved-extraction editor offers supported `none` and `low` reasoning choic
 
 ## Migration Order and Open Decisions
 
-The two Python `run` operations share the resolver and Catalog compiler. Saved and inline extraction are the next runtime adoption under #1296. XL needs origin propagation through JS, Core and Lambda for its save → reopen → run trial. Web needs its own caller selections. Backend adoption for semantic lookup and Notes, plus DeepL, classic search and local Agent inference, can follow as each caller contract is ready.
+The three Python `run` operations share the resolver and Catalog compiler. Saved and inline extraction are the next runtime adoption under #1296. XL needs origin propagation through JS, Core and Lambda for its save → reopen → run trial. Web needs its own caller selections. Backend adoption for semantic lookup and Notes, plus classic search and local Agent inference, can follow as each caller contract is ready.
 
 The Python pilot establishes the source shape and legacy replacement rules above. Extraction next needs saved/inline precedence and editor save/clear semantics. The XL rollout also requires caller propagation, deployment-matched availability and catalog refresh. [Python pilot](https://github.com/wrangleworks/WranglesPY/issues/1295) · [Extraction successor](https://github.com/wrangleworks/WranglesPY/issues/1296) · [Responses-only proposal](https://github.com/wrangleworks/WranglesPY/pull/1251)

@@ -20,10 +20,13 @@ ACTION = "run"
 LEGACY_RUN = "wrangle.execute"
 DECISIONS = "ai.decisions"
 SEARCH = "search.ai_mode"
+TRANSLATE = "translate"
+TRANSLATE_PARAMETERS = {"source_language", "target_language"}
 SERVICE_ACTIONS = {("lookup.semantic", "edit"), ("notes", "summarize")}
 CONTROLS = {
     DECISIONS: {"default_concurrency", "request_timeout_seconds", "retries", "cache", "decimals"},
     SEARCH: {"default_concurrency", "include_raw_response"},
+    TRANSLATE: set(),
 }
 
 
@@ -38,7 +41,7 @@ class Snapshot:
     @property
     def config(self):
         """A copy for inspection or authoring a new replacement file."""
-        return deepcopy(self._config)
+        return deepcopy(self._legacy_config if self.version == 3 else self._config)
 
 
 @dataclass
@@ -77,8 +80,8 @@ def load_snapshot(path=None):
     config, digest = ai_config._read_config(str(path))
     packaged = path == ai_config._PACKAGED_CONFIG.resolve()
     version = config["version"]
-    legacy = config if version == 2 else None
-    if version < 3:
+    legacy = config if version in (2, 3) else None
+    if version < 4:
         standard, _ = ai_config._read_config(str(ai_config._PACKAGED_CONFIG.resolve()))
         config = from_legacy(config, standard)
     return Snapshot(config, "packaged" if packaged else "replacement", digest, version, legacy)
@@ -103,6 +106,8 @@ def choices(config, operation, policy, action=ACTION):
     seen = set()
     for reference in policy["compatible_apis"]:
         transport, api = reference["provider"], reference["api"]
+        if operation == TRANSLATE and "key_id" in reference:
+            raise ValueError("Hosted Translate may use a customer credential and cannot declare a fixed key_id.")
         if "customer" in reference.get("credential_sources", {}):
             if (operation, action) in SERVICE_ACTIONS:
                 raise ValueError(f"{operation}/{action} requires service-managed credential_sources.")
@@ -115,7 +120,7 @@ def choices(config, operation, policy, action=ACTION):
             raise ValueError(f"Unsupported {operation} interface {transport}/{api}.")
         if api not in config["providers"].get(transport, {}).get("apis", {}):
             raise ValueError(f"Missing API interface {transport}/{api}.")
-        if operation == SEARCH:
+        if operation in (SEARCH, TRANSLATE):
             result.append(Choice(transport, api, transport))
             continue
         for owner, provider in config["providers"].items():
@@ -202,6 +207,8 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial, leg
     _apply(settings, overrides, provenance, "explicit")
     params = ai_config._object(settings.pop("parameters", {}), "defaults.parameters")
     parameters = ai_config._object(parameters, "parameters")
+    if choice.transport == "deepl" and params:
+        raise ValueError("Translate languages are request kwargs and cannot be Registry defaults.")
     if choice.transport == "serpapi":
         from ..search._ai_mode import request_parameters
         _apply(params, request_parameters(parameters, keep_omissions=True), provenance, "explicit", "parameters.")
@@ -220,6 +227,8 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial, leg
         raise ValueError("key_id and credential_sources belong on the provider/API binding, outside defaults.")
     if RESERVED.intersection(k.lower() for k in params):
         raise ValueError("Reserved runtime, authentication or structural field in API parameters.")
+    if choice.transport == "deepl" and params.keys() - TRANSLATE_PARAMETERS:
+        raise ValueError("Translate supports source_language and target_language only.")
     for schema in schemas:
         validate_parameters(schema, params, partial=partial)
     ai_config._validate_settings(settings, "resolved defaults")
@@ -282,6 +291,11 @@ def validate_config(config):
                 raise ValueError("key_id and credential_sources cannot be fixed query parameters.")
             if name == "serpapi" and api.get("fixed_query", {}).get("engine") != api_name:
                 raise ValueError("Each SerpAPI API must fix its own engine identifier.")
+            if config["version"] == 4 and (name, api_name) == ("deepl", "translate") and (
+                api["endpoint"] != "https://api.deepl.com/v2/translate" or api.get("fixed_query")
+                or set(api.get("public_parameters", ())) - TRANSLATE_PARAMETERS
+            ):
+                raise ValueError("Wrangles-Translate owns the DeepL endpoint and supports only language parameters.")
             if (name, api_name) in INTERFACES[DECISIONS][ACTION] and (api.get("public_parameters") or api.get("fixed_query")):
                 raise ValueError("The Decisions adapter has no public provider parameters or fixed query.")
             if "parameter_schema" in api:
@@ -321,6 +335,8 @@ def validate_config(config):
                         check_schema(layer["parameter_schema"])
                 if operation == DECISIONS and policy.get("fixed_query"):
                     raise ValueError("The Decisions adapter does not accept fixed query fields.")
+                if operation == TRANSLATE and policy.get("fixed_query"):
+                    raise ValueError("Translate does not accept fixed query fields.")
                 for choice in options:
                     resolution = _effective(config, choice, cell, policy, {}, {}, True)
                     if operation not in CONTROLS:

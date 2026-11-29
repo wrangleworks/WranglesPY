@@ -20,10 +20,12 @@ from wrangles.api_config.catalog import main as generate
 
 DECISIONS = "ai.decisions"
 SEARCH = "search.ai_mode"
+TRANSLATE = "translate"
 ACTION = "run"
 MICROSOFT = {"provider": "microsoft", "api": "decisions", "model": "microsoft-decision-1"}
 JEV = {"provider": "typesafe", "api": "systemone", "model": "jev-1.13.0"}
 AI_MODE = {"provider": "serpapi", "api": "google_ai_mode"}
+DEEPL = {"provider": "deepl", "api": "translate"}
 QUESTIONS = {"fit": {"type": "choose", "instructions": "Which part?",
                      "criteria": {"belt": "A belt", "pump": "A pump"}}}
 
@@ -87,6 +89,65 @@ def network(monkeypatch):
 
     monkeypatch.setattr(requests.Session, "send", send)
     return calls
+
+
+def test_translate_catalog_matches_python_and_recipe_gateway_requests(monkeypatch):
+    snapshot = api_config.load_snapshot()
+    cell = action(api_config.export_catalog(snapshot), TRANSLATE)
+    schema = {"type": "object", "required": ["target_language"], "additionalProperties": False,
+              "properties": {"target_language": {"type": "string"}, "source_language": {"type": "string"}}}
+    assert snapshot.config["providers"]["deepl"]["apis"]["translate"]["parameter_schema"] == schema
+    assert cell == {"default_selection": DEEPL, "choices": [{**DEEPL, "defaults": {}, "parameter_schema": schema}]}
+    calls = []
+    monkeypatch.setattr(wrangles.auth, "get_access_token", lambda: "offline-wrangles")
+    monkeypatch.setattr(wrangles.config, "api_host", "https://gateway.example")
+
+    def send(session, request, **kwargs):
+        url = urlsplit(request.url)
+        assert (request.method, url.netloc, url.path) == ("POST", "gateway.example", "/wrangles/translate")
+        assert request.headers["Authorization"] == "Bearer offline-wrangles"
+        texts = json.loads(request.body)
+        calls.append(({key: values[0] for key, values in parse_qs(url.query).items()}, texts))
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(texts).encode()
+        return response
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    assert wrangles.translate("HOLA", target_language="German", source_language="Spanish", case="lower") == "hola"
+    assert wrangles.translate(["one", "two"], "DE") == ["one", "two"]
+    recipe = {"wrangles": [{TRANSLATE: {"input": "words", "output": "result", "target_language": "German"}}]}
+    frame = wrangles.recipe.run(recipe, dataframe=pd.DataFrame({"words": ["three"]}))
+    assert frame["result"].tolist() == ["three"]
+    query = {**DEEPL, "responseFormat": "array", "targetLanguage": "DE"}
+    assert calls == [({**query, "sourceLanguage": "ES"}, ["hola"]),
+                     ({**query, "sourceLanguage": "AUTO"}, ["one", "two"]),
+                     ({**query, "sourceLanguage": "AUTO"}, ["three"])]
+
+
+def test_translate_replacement_controls_availability_before_gateway(replace):
+    config = api_config.load_snapshot().config
+    del config["callers"]["wranglespy"]["operations"][TRANSLATE]
+    replace(config)
+    assert TRANSLATE not in api_config.export_catalog()["callers"]["wranglespy"]["operations"]
+    with pytest.raises(ValueError, match="No API selection"):
+        wrangles.translate("Hello", target_language="DE")
+
+
+def test_translate_keeps_endpoints_and_credentials_with_the_service(replace):
+    config = api_config.load_snapshot().config
+    with pytest.raises(ValueError, match="Reserved"):
+        wrangles.translate("Hello", target_language="DE", key_id="example")
+    binding, = config["operations"][TRANSLATE]["actions"]["run"]["compatible_apis"]
+    binding["key_id"] = "example"
+    replace(config)
+    with pytest.raises(ValueError, match="fixed key_id"):
+        api_config.export_catalog()
+    del binding["key_id"]
+    config["providers"]["deepl"]["apis"]["translate"]["endpoint"] = "https://example.invalid"
+    replace(config)
+    with pytest.raises(ValueError, match="owns the DeepL endpoint"):
+        wrangles.translate("Hello", target_language="DE")
 
 
 def test_packaged_decision_choices_match_post_and_output(network):
@@ -238,7 +299,8 @@ def test_legacy_roles_missing_cells_and_dated_models(replace, network):
         for entry in provider["models"].values():
             entry["default_for"] = [name for name in entry.get("default_for", []) if name != "ai.answers"]
     replace(legacy)
-    assert list(api_config.export_catalog()["callers"]["wranglespy"]["operations"]) == [SEARCH]
+    assert set(api_config.export_catalog()["callers"]["wranglespy"]["operations"]) == {SEARCH, TRANSLATE}
+    assert api_config.resolve(TRANSLATE, parameters={"target_language": "DE"}).choice.selection() == DEEPL
     with pytest.raises(ValueError, match="No AI operation"):
         api_config.resolve("ai.answers")
     replace({"version": 1, "extract_ai": {"model": "legacy-extractor"}})
@@ -247,6 +309,7 @@ def test_legacy_roles_missing_cells_and_dated_models(replace, network):
     assert public["configuration"]["version"] == 1
     assert action(public, DECISIONS)["default_selection"] == JEV
     assert api_config.resolve(SEARCH).choice.selection() == AI_MODE
+    assert action(public, TRANSLATE)["default_selection"] == DEEPL
 
 
 def test_partial_object_constraints_and_complete_scalar_defaults(replace):
@@ -310,7 +373,7 @@ def test_snapshot_cannot_be_changed_through_returned_values():
 def test_service_actions_export_only_verified_bindings_for_the_selected_environment(tmp_path):
     snapshot = api_config.load_snapshot()
     packaged = api_config.export_catalog(snapshot)["callers"]["wranglespy"]["operations"]
-    assert set(packaged) == {DECISIONS, SEARCH}
+    assert set(packaged) == {DECISIONS, SEARCH, TRANSLATE}
     assert all(set(operation["actions"]) == {"run"} for operation in packaged.values())
     assert "key_id" not in json.dumps(packaged)
     lookup = {"provider": "openai", "api": "embeddings", "model": "text-embedding-3-small"}
@@ -465,11 +528,13 @@ def test_v3_replacement_uses_its_own_run_policy_and_exports_current_catalog(repl
     config = api_config.load_snapshot().config
     packaged_version = config["version"]
     config["version"] = 3
-    for name in ("notes", "lookup.semantic"):
+    for name in ("notes", "lookup.semantic", TRANSLATE):
         del config["operations"][name]
+    del config["providers"]["deepl"]
     for entry in config["operations"].values():
         entry.pop("credential_sources", None)
     callers = config["callers"]["wranglespy"]["operations"]
+    del callers[TRANSLATE]
     for op in (DECISIONS, SEARCH):
         for binding in config["operations"][op]["actions"]["run"]["compatible_apis"]:
             del binding["credential_sources"]
@@ -484,7 +549,9 @@ def test_v3_replacement_uses_its_own_run_policy_and_exports_current_catalog(repl
     catalog = api_config.export_catalog(source)
     assert catalog["schema_version"] == packaged_version
     assert catalog["configuration"] == {"version": 3, "source": "replacement", "revision": sha256(path.read_bytes()).hexdigest()}
-    assert set(catalog["callers"]["wranglespy"]["operations"]) == {DECISIONS}
+    assert set(catalog["callers"]["wranglespy"]["operations"]) == {DECISIONS, TRANSLATE}
+    assert action(catalog, TRANSLATE)["default_selection"] == DEEPL
+    assert api_config.resolve(TRANSLATE, parameters={"target_language": "DE"}).choice.selection() == DEEPL
     assert set(catalog["callers"]["wranglespy"]["operations"][DECISIONS]["actions"]) == {"run"}
     assert action(catalog, DECISIONS)["default_selection"]["model"] == MICROSOFT["model"]
     assert api_config.resolve(DECISIONS, action="wrangle.execute").choice.model == MICROSOFT["model"]
@@ -516,7 +583,7 @@ def test_omitted_decision_action_is_unavailable_without_disabling_search(replace
     config = api_config.load_snapshot().config
     config["callers"]["wranglespy"]["operations"][DECISIONS]["actions"].clear()
     replace(config)
-    assert set(api_config.export_catalog()["callers"]["wranglespy"]["operations"]) == {SEARCH}
+    assert set(api_config.export_catalog()["callers"]["wranglespy"]["operations"]) == {SEARCH, TRANSLATE}
     assert api_config.resolve(SEARCH).choice.selection() == AI_MODE
     with pytest.raises(ValueError, match="No API selection"):
         api_config.resolve("ai.answers")

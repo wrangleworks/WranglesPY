@@ -2198,7 +2198,7 @@ def translate(
 ) -> _pd.DataFrame:
     """
     type: object
-    description: Translate the input to a different language. Requires WrangleWorks Account and DeepL API Key (A free account for up to 500,000 characters per month is available).
+    description: Translate the input through the hosted service using the signed-in Wrangles account.
     additionalProperties: false
     required:
       - input

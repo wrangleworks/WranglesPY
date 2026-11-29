@@ -9,6 +9,7 @@ _NAMES = {"type": "array", "uniqueItems": True, "items": _NAME}
 INTERFACES = {
     "ai.decisions": {"run": {("typesafe", "systemone"), ("openrouter", "decisions")}},
     "search.ai_mode": {"run": {("serpapi", "google_ai_mode")}},
+    "translate": {"run": {("deepl", "translate")}},
     "lookup.semantic": {"edit": {("openai", "embeddings")}},
     "notes": {"summarize": {("openai", "responses")}},
 }

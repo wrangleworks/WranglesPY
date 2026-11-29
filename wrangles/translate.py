@@ -5,6 +5,8 @@ from typing import Union as _Union
 import logging as _logging
 from . import config as _config
 from . import batching as _batching
+from . import api_config as _api_config
+from .api_config.parameters import RESERVED as _RESERVED
 
 
 def translate(
@@ -16,11 +18,11 @@ def translate(
 ) -> _Union[str, list]:
     """
     Translate text
-    Requires WrangleWorks Account and DeepL API Key (A free account for up to 500,000 characters per month is available)
+    The hosted service resolves the DeepL credential for the signed-in account.
 
     :param input: A string or list of strings to be translated.
     :param target_language: A two letter code for the target language. For codes see: https://www.deepl.com/docs-api/translating-text/
-    :param source_language: (Optional) A two letter code for the source language. Defaults to auto.
+    :param source_language: (Optional) Source language. DeepL detects it when omitted.
     :params case: (Optional) Allow changing the case of the input prior to translation. lower, upper or title
     :return: A translated string or list of strings corresponding to the input 
     """
@@ -103,13 +105,30 @@ def translate(
     elif case == 'title':
         json_data = [val.title() for val in json_data]
 
-    _logging.info(f": Translating {len(json_data)} records :: {source_language} -> {target_language}")
+    # Historical camel-case gateway options take precedence over the positional arguments.
+    target_language = kwargs.pop('targetLanguage', target_language)
+    source_language = kwargs.pop('sourceLanguage', source_language)
+    provider = kwargs.pop('provider', None)
+    api = kwargs.pop('api', None)
+    if _RESERVED.intersection(key.lower() for key in kwargs):
+        raise ValueError("Reserved authentication, transport or runtime field in Translate options.")
+    # An omitted gateway target historically selected British English.
+    if target_language is None:
+        target_language = 'EN-GB'
+    language_kwargs = {'target_language': target_language}
+    if source_language is not None:
+        language_kwargs['source_language'] = source_language
+    resolved = _api_config.resolve('translate', provider=provider, api=api, parameters=language_kwargs)
+    source = resolved.parameters.get('source_language')
+    target = resolved.parameters['target_language']
+    _logging.info(f": Translating {len(json_data)} records :: {source} -> {target}")
     url = f'{_config.api_host}/wrangles/translate'
     params = {
-        'responseFormat':'array',
-        'targetLanguage': target_language,
-        'sourceLanguage': source_language,
-        **kwargs
+        'provider': resolved.choice.provider,
+        'api': resolved.choice.api,
+        'responseFormat': kwargs.get('responseFormat', 'array'),
+        'targetLanguage': target,
+        'sourceLanguage': source,
     }
     batch_size = 60
 

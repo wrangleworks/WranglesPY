@@ -167,6 +167,20 @@ providers:
       api: https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request
       model_cards: https://openrouter.ai/microsoft/microsoft-decision-1
 
+  deepl:
+    apis:
+      translate:
+        # Wrangles-Translate selects the Free or Pro host using the resolved key.
+        endpoint: https://api.deepl.com/v2/translate
+        public_parameters: [source_language, target_language]
+        parameter_schema:
+          type: object
+          properties:
+            source_language: {type: string}
+            target_language: {type: string}
+          required: [target_language]
+          additionalProperties: false
+
   serpapi:
     apis:
       google:
@@ -273,6 +287,13 @@ operations:
             credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
         fixed_query: {output: md}
         defaults: {include_raw_response: false, default_concurrency: 10}
+  translate:
+    actions:
+      run:
+        compatible_apis:
+          - provider: deepl
+            api: translate
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
   # Backend services own these actions. A deployment can bind a caller and
   # declare its verified public key_id on the matching compatible API.
   lookup.semantic:
@@ -364,3 +385,7 @@ callers:
         actions:
           run:
             default_selection: {provider: serpapi, api: google_ai_mode}
+      translate:
+        actions:
+          run:
+            default_selection: {provider: deepl, api: translate}

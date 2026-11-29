@@ -1,6 +1,6 @@
 """Load and resolve the provider/model catalog in WRANGLES_AI_CONFIG.
 
-Versions 3 and 4 delegate the two pilot operations to wrangles.api_config. Existing
+Versions 3 and 4 use wrangles.api_config for caller-owned API selections. Existing
 model-driven callers retain the v2 view and role selection. Version 1 retains
 its original extraction policy and capability overrides.
 """
