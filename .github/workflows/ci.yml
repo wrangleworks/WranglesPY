@@ -131,6 +131,9 @@ jobs:
       - name: Run Tests
         run: python -m pytest --durations=25
         env:
+          # Keep deterministic and timeout checks on every PR combination.
+          # Real AI contract checks run once per PR and on every push combination.
+          PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && (matrix.os != 'ubuntu-latest' || matrix.python-version != '3.13') && '-m "not live_ai"' || '' }}
           WRANGLES_USER: ${{ secrets.WRANGLES_USER }}
           WRANGLES_PASSWORD: ${{ secrets.WRANGLES_PASSWORD }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
