@@ -1,9 +1,4 @@
-"""Load and resolve the provider/model catalog in WRANGLES_AI_CONFIG.
-
-Version 3 delegates the two pilot operations to wrangles.api_config. Existing
-model-driven callers retain the v2 view and role selection. Version 1 retains
-its original extraction policy and capability overrides.
-"""
+"""Read the External API Registry and resolve model defaults for Python wrangles."""
 import copy as _copy
 import functools as _functools
 import hashlib as _hashlib
@@ -19,7 +14,6 @@ import yaml as _yaml
 _PACKAGED_CONFIG = _Path(__file__).with_name("ai_defaults.yml")
 _CONFIG_ENV = "WRANGLES_AI_CONFIG"
 _STATUSES = {"active", "deprecated", "retired"}
-_LEGACY_FLAGS = {"reasoning", "reasoning_none", "low_verbosity"}
 
 
 def _merge(base: dict, override: dict) -> dict:
@@ -87,12 +81,26 @@ def _validate_settings(settings: dict, location: str) -> None:
             raise ValueError(f"{location}.cache.ttl_seconds must be a non-negative finite number.")
 
 
+def _provider_models(config, provider):
+    """Index models by the ID accepted by their owner or routing provider."""
+    models = dict(config["providers"].get(provider, {}).get("models", {}))
+    for owner in config["providers"].values():
+        for entry in owner.get("models", {}).values():
+            route = entry.get("routed_via")
+            if route and route["provider"] == provider:
+                wire = route["request_model"]
+                if wire in models:
+                    raise ValueError(f"Duplicate request model {wire!r} for provider {provider!r}.")
+                models[wire] = entry
+    return models
+
+
 def _model_entry(config: dict, provider: str, model: str) -> dict:
-    models = config.get("providers", {}).get(provider, {}).get("models", {})
+    models = _provider_models(config, provider)
     name = model.strip().lower()
     if provider == "google":
         # The Gemini SDK accepts both spellings for the same model. Normalize
-        # catalog lookup only; preserve the caller's model in the request.
+        # ExAPI Registry lookup only; preserve the caller's model in the request.
         name = name.removeprefix("models/")
         models = {key.removeprefix("models/"): value for key, value in models.items()}
     base = _re.sub(r"-\d{4}-\d{2}-\d{2}$", "", name)
@@ -104,17 +112,17 @@ def _model_policy(config: dict, provider: str, model: str, protocol: str = None)
     return _merge(entry.get("defaults", {}), entry.get("protocol_defaults", {}).get(protocol, {}))
 
 
-def _resolve_v2(config: dict, operation: str, model=None, provider=None, protocol=None, role=None) -> dict:
+def _resolve_model_operation(config: dict, operation: str, model=None, provider=None, protocol=None, role=None) -> dict:
     operation_policy = config["operations"].get(operation)
     if operation_policy is None:
         raise ValueError(f"No AI operation {operation!r} is configured.")
+    if "actions" in operation_policy:
+        raise ValueError(f"Use wrangles.api_config.resolve for {operation!r} and its action.")
     provider = provider if provider is not None else operation_policy["provider"]
     provider = _string(provider, "provider").strip().lower()
     provider_policy = config["providers"].get(provider)
     if provider_policy is None:
         raise ValueError(f"No AI provider {provider!r} is configured.")
-    protocol = protocol if protocol is not None else operation_policy["protocol"]
-    _string(protocol, "protocol")
     if model is None:
         if operation_policy.get("requires_model", False):
             raise ValueError(f"AI operation {operation!r} requires an explicit model.")
@@ -122,24 +130,37 @@ def _resolve_v2(config: dict, operation: str, model=None, provider=None, protoco
         _string(wanted, "role")
         if wanted in {"global", "test"} and operation not in {"extract.ai", "generate.ai"}:
             raise ValueError(f"Role {wanted!r} cannot select a model for {operation!r}.")
-        matches = [name for name, entry in provider_policy["models"].items()
+        models = _provider_models(config, provider)
+        matches = [name for name, entry in models.items()
                    if wanted in entry.get("default_for", [])]
         # A global language-model default must never replace an embedding or
         # provider-specific retrieval model.
         if not matches and role is None and operation in {"extract.ai", "generate.ai"}:
-            matches = [name for name, entry in provider_policy["models"].items()
+            matches = [name for name, entry in models.items()
                        if "global" in entry.get("default_for", [])]
         if not matches:
             raise ValueError(f"No default model for {wanted!r} is configured for provider {provider!r}; specify model explicitly.")
+        if len(matches) > 1:
+            raise ValueError(f"Multiple default models for {wanted!r} are available through {provider!r}.")
         model = matches[0]
     model = _string(model, "model").strip()
-    policy = _merge(_model_policy(config, provider, model, protocol), operation_policy.get("defaults", {}))
-    policy.update(model=model, provider=provider, protocol=protocol,
-                  endpoints=_copy.deepcopy(provider_policy.get("endpoints", {})))
+    entry = _model_entry(config, provider, model)
+    route = entry.get("routed_via", {})
+    transport = route.get("provider", provider)
+    apis = config["providers"][transport].get("apis", {})
+    if protocol is None:
+        protocol = route.get("api", operation_policy["protocol"])
+        if provider != operation_policy["provider"] and protocol not in apis and len(apis) == 1:
+            protocol = next(iter(apis))
+    _string(protocol, "protocol")
+    defaults = _merge(entry.get("defaults", {}), entry.get("protocol_defaults", {}).get(protocol, {}))
+    policy = _merge(defaults, operation_policy.get("defaults", {}))
+    policy.update(model=route.get("request_model", model), provider=transport, protocol=protocol,
+                  endpoints={name: api["endpoint"] for name, api in apis.items()})
     return policy
 
 
-def _validate_v2(config: dict) -> None:
+def _validate_model_policies(config: dict) -> None:
     providers = _object(config.get("providers"), "providers")
     operations = _object(config.get("operations"), "operations")
     for provider, policy in providers.items():
@@ -147,13 +168,7 @@ def _validate_v2(config: dict) -> None:
         if provider != provider.strip().lower():
             raise ValueError("Provider names must be lowercase without surrounding whitespace.")
         _object(policy, f"providers.{provider}")
-        endpoints = _object(policy.get("endpoints", {}), f"providers.{provider}.endpoints")
-        for protocol, url in endpoints.items():
-            _string(url, f"providers.{provider}.endpoints.{protocol}")
-        documentation = _object(policy.get("documentation", {}), f"providers.{provider}.documentation")
-        for name, url in documentation.items():
-            _string(url, f"providers.{provider}.documentation.{name}")
-        models = _object(policy.get("models"), f"providers.{provider}.models")
+        models = policy.get("models", {})
         google_model_names = set()
         for name, entry in models.items():
             location = f"providers.{provider}.models.{name}"
@@ -201,7 +216,7 @@ def _validate_v2(config: dict) -> None:
     # Validate the effective snapshot as well as raw entries: a dated model can
     # inherit allowed values and must not override them with invalid defaults.
     for provider, policy in providers.items():
-        for model in policy["models"]:
+        for model in policy.get("models", {}):
             entry = _model_entry(config, provider, model)
             defaults = entry.get("defaults", {})
             supported = entry.get("supported_values", {})
@@ -210,6 +225,8 @@ def _validate_v2(config: dict) -> None:
             for protocol, overrides in entry.get("protocol_defaults", {}).items():
                 _validate_defaults(_merge(defaults, overrides), supported, f"{location}.protocol_defaults.{protocol}")
     for operation, policy in operations.items():
+        if "actions" in policy:
+            continue
         location = f"operations.{operation}"
         _object(policy, location)
         provider = _string(policy.get("provider"), location + ".provider")
@@ -222,10 +239,10 @@ def _validate_v2(config: dict) -> None:
         # Generic task adapters can require a caller-supplied model because a
         # single default cannot serve their different tasks. Validate any
         # cataloged models without inventing a default selection for them.
-        models = providers[provider]["models"] if policy.get("requires_model", False) else [None]
+        models = providers[provider].get("models", {}) if policy.get("requires_model", False) else [None]
         for model in models:
-            resolved = _resolve_v2(config, operation, model=model)
-            supported = _model_entry(config, provider, resolved["model"]).get("supported_values", {})
+            resolved = _resolve_model_operation(config, operation, model=model)
+            supported = _model_entry(config, resolved["provider"], resolved["model"]).get("supported_values", {})
             _validate_defaults(resolved, supported, location + ".defaults")
 
 
@@ -236,39 +253,19 @@ def _read_config(path: str) -> tuple:
         content = config_path.read_bytes()
         config = _yaml.safe_load(content.decode("utf-8"))
     except OSError as exc:
-        raise ValueError(f"Unable to read AI configuration '{config_path}': {exc}") from exc
+        raise ValueError(f"Unable to read ExAPI Registry '{config_path}': {exc}") from exc
     except _yaml.YAMLError as exc:
-        raise ValueError(f"AI configuration '{config_path}' is not valid YAML: {exc}") from exc
-    _object(config, f"AI configuration '{config_path}'")
+        raise ValueError(f"ExAPI Registry '{config_path}' is not valid YAML: {exc}") from exc
+    _object(config, f"ExAPI Registry '{config_path}'")
+    from .api_config.structure import CURRENT_SCHEMA_VERSION
+    from .api_config.resolver import validate_config
+
     version = config.get("version")
-    if type(version) is not int or version not in {1, 2, 3}:
-        raise ValueError(f"AI configuration '{config_path}' has unsupported version {version!r}; expected 1, 2 or 3.")
-    if version == 3:
-        from .api_config.legacy import as_v2
-        from .api_config.resolver import validate_config
-        validate_config(config)
-        _validate_v2(as_v2(config))
-    elif version == 2:
-        _validate_v2(config)
-    else:
-        _object(config.get("extract_ai"), "extract_ai")
-        capabilities = config.get("model_capabilities", {})
-        if not isinstance(capabilities, dict) or any(
-            not isinstance(model, str) or not isinstance(flags, dict)
-            or any(key not in _LEGACY_FLAGS or not isinstance(value, bool) for key, value in flags.items())
-            for model, flags in capabilities.items()
-        ):
-            raise ValueError("model_capabilities must map model names to boolean reasoning, reasoning_none, or low_verbosity flags.")
+    if type(version) is not int or version != CURRENT_SCHEMA_VERSION:
+        raise ValueError(f"ExAPI Registry '{config_path}' has unsupported version {version!r}. "
+                         f"Expected {CURRENT_SCHEMA_VERSION}.")
+    validate_config(config)
     return config, _hashlib.sha256(content).hexdigest()
-
-
-@_functools.lru_cache(maxsize=4)
-def _load_config_file(path: str) -> dict:
-    config, _ = _read_config(path)
-    if config["version"] == 3:
-        from .api_config.legacy import as_v2
-        return as_v2(config)
-    return config
 
 
 def config_path() -> _Path:
@@ -277,9 +274,13 @@ def config_path() -> _Path:
     return _Path(override) if override else _PACKAGED_CONFIG
 
 
+def _config():
+    return _read_config(str(config_path().resolve()))[0]
+
+
 def load() -> dict:
-    """Return a defensive legacy-compatible view. Use api_config.load_snapshot for v3."""
-    return _copy.deepcopy(_load_config_file(str(config_path().resolve())))
+    """Return a defensive copy of the active ExAPI Registry."""
+    return _copy.deepcopy(_config())
 
 
 def resolve(operation: str, model: str = None, provider: str = None,
@@ -291,31 +292,15 @@ def resolve(operation: str, model: str = None, provider: str = None,
     'test' is opt-in. Defaults merge model -> protocol -> operation; callers
     apply explicit request options last. Unlisted explicit models are accepted.
     """
-    if operation in {"ai.answers", "ai.decisions"} and role is None:
+    if operation in {"ai.answers", "ai.decisions"}:
+        if role is not None:
+            raise ValueError(f"Role {role!r} cannot select a model for {operation!r}.")
         from . import api_config
         result = api_config.resolve(operation, model=model, provider=provider, api=protocol, overrides=overrides)
         chosen = result.choice
         return {**result.defaults, "model": chosen.request_model, "provider": chosen.transport,
                 "protocol": chosen.api, "endpoints": {chosen.api: result.endpoint}}
-    config = load()
-    if config["version"] == 2:
-        policy = _resolve_v2(config, operation, model, provider, protocol, role)
-    elif operation == "extract.ai":
-        policy = _copy.deepcopy(config["extract_ai"])
-        for key, value in (("model", model), ("provider", provider), ("protocol", protocol)):
-            if value is not None:
-                policy[key] = value
-        return policy
-    else:
-        packaged = _load_config_file(str(_PACKAGED_CONFIG.resolve()))
-        if operation == "generate.ai" and model is None and role is None:
-            model = config["extract_ai"].get("model")
-        policy = _resolve_v2(packaged, operation, model, provider, protocol, role)
-    if (operation in {"ai.choose", "ai.score", "ai.true_false", "ai.answers"}
-            and policy["provider"] == "openrouter" and policy["protocol"] in {"decisions", "systemone"}):
-        endpoints = policy["endpoints"]
-        policy.update(protocol="decisions", endpoints={"decisions": endpoints.get("decisions", endpoints.get("systemone"))})
-    return policy
+    return _resolve_model_operation(_config(), operation, model, provider, protocol, role)
 
 
 def extract_ai() -> dict:
@@ -325,44 +310,27 @@ def extract_ai() -> dict:
 
 def model_defaults(model: str, provider: str = "openai", protocol: str = None) -> dict:
     """Return defaults for an explicit model, including dated snapshots."""
-    config = load()
-    if config["version"] == 1:
-        config = _load_config_file(str(_PACKAGED_CONFIG.resolve()))
-    return _model_policy(config, provider, model, protocol)
+    return _model_policy(_config(), provider, model, protocol)
 
 
 def model_supported_values(model: str, provider: str = "openai") -> dict:
-    """Return declared model enums, including dated snapshots.
-
-    Missing keys mean that the catalog does not specify an enum. Version 1
-    files use the packaged model catalog, as they do for model defaults.
-    """
-    config = load()
-    if config["version"] == 1:
-        config = _load_config_file(str(_PACKAGED_CONFIG.resolve()))
-    return _model_entry(config, provider, model).get("supported_values", {})
+    """Return declared enums for a model, including dated snapshots."""
+    return _model_entry(_config(), provider, model).get("supported_values", {})
 
 
 def warn_if_deprecated(model: str, provider: str = "openai") -> None:
-    """Log catalog deprecation at a caller boundary without blocking execution.
-
-    Call once after selecting the effective model, outside row/batch/retry loops.
-    Reading or resolving configuration itself must not produce this warning.
-    Version 1 files use the packaged catalog for lifecycle information.
-    """
-    config = load()
-    if config["version"] == 1:
-        config = _load_config_file(str(_PACKAGED_CONFIG.resolve()))
+    """Warn at the caller boundary when the ExAPI Registry marks a model deprecated."""
     provider = provider.strip().lower()
-    if _model_entry(config, provider, model).get("status") == "deprecated":
+    if _model_entry(_config(), provider, model).get("status") == "deprecated":
         _logging.warning(
-            "AI model has deprecated status in the configured catalog; continuing execution :: provider :: %s, model :: %s",
+            "AI model has deprecated status in the ExAPI Registry; continuing execution :: provider :: %s, model :: %s",
             provider, model,
         )
 
 
-def _catalog_capabilities(config: dict, model: str) -> dict:
-    supported = _model_entry(config, "openai", model).get("supported_values", {})
+def model_capabilities(model: str) -> dict:
+    """Derive Responses API capabilities from declared model values."""
+    supported = model_supported_values(model or "")
     flags = {}
     if "reasoning.effort" in supported:
         flags["reasoning"] = bool(supported["reasoning.effort"])
@@ -372,26 +340,6 @@ def _catalog_capabilities(config: dict, model: str) -> dict:
     return flags
 
 
-def model_capabilities(model: str) -> dict:
-    """Compatibility flags for the existing extract.ai parameter adapter.
-
-    Version 2 stores enum values, not these legacy booleans. Version 1 files
-    continue merging capability overrides over packaged capabilities.
-    """
-    model = (model or "").strip().lower()
-    config = load()
-    if config["version"] == 2:
-        return _catalog_capabilities(config, model)
-    packaged = _load_config_file(str(_PACKAGED_CONFIG.resolve()))
-    flags = _catalog_capabilities(packaged, model)
-    capabilities = config.get("model_capabilities", {})
-    base = _re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model)
-    flags.update(capabilities.get(base, {}))
-    flags.update(capabilities.get(model, {}))
-    return flags
-
-
 def clear_cache() -> None:
     """Reload configuration files on the next call after editing a policy."""
-    _load_config_file.cache_clear()
     _read_config.cache_clear()

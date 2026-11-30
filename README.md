@@ -1,6 +1,7 @@
 # Wrangles
 
 Full documentation available at [wrangles.io](https://wrangles.io/python).
+For provider selection and configuration, see the [External API Registry and External API Catalog guide](docs/api_configuration.md).
 
 ## Local AI agents and Skills (optional)
 
@@ -173,6 +174,13 @@ The python package can be installed using [pip](https://pip.pypa.io/en/stable/ge
 
 ```shell
 pip install wrangles
+```
+
+On Windows x64 with CPython 3.14, pip may try to compile `lxml`, an XML library used by the Salesforce connector. Download the [Windows wheel requirements](requirements-windows-cp314.txt) or use the copy in this checkout. The first command lets pip select a compatible wheel from PyPI or the [lxml maintainers’ release](https://github.com/lxml/lxml/releases/tag/lxml-6.2.1).
+
+```powershell
+py -3.14 -m pip install -r requirements-windows-cp314.txt
+py -3.14 -m pip install wrangles
 ```
 
 This installs the core package, which covers the vast majority of use cases: all data wrangles, recipe execution, Excel/CSV/JSON file I/O, HTTP connectors, SQLite, DuckDB, MongoDB, AWS S3, Salesforce, SFTP/SSH, notifications, and the OpenAI/Gemini/SerpAPI integrations.

@@ -1,4 +1,4 @@
-"""Export public caller choices from the same resolution layers as execution."""
+"""Generate the External API Catalog from the External API Registry used at runtime."""
 
 import argparse
 import json
@@ -15,6 +15,11 @@ from .resolver import _effective, _members, _default, choices, load_snapshot
 def _public_choice(config, choice, cell, policy):
     resolved = _effective(config, choice, cell, policy, {}, {}, True)
     item = choice.selection()
+    for binding in policy["compatible_apis"]:
+        if (binding["provider"], binding["api"]) == (choice.transport, choice.api):
+            if "key_id" in binding:
+                item["key_id"] = binding["key_id"]
+            break
     if choice.status:
         item["status"] = choice.status
     item["defaults"] = {key: resolved.defaults[key] for key in (
@@ -35,7 +40,7 @@ def _public_choice(config, choice, cell, policy):
 
 
 def export_catalog(snapshot=None):
-    """Build one distributable catalog. Omit private transport and schema metadata."""
+    """Build the ExAPI Catalog. Omit private transport and schema metadata."""
     snap = snapshot if snapshot is not None else load_snapshot()
     config = snap._config
     callers = {}
@@ -49,13 +54,12 @@ def export_catalog(snapshot=None):
             operations[operation] = {"actions": actions}
             for action in definition["actions"]:
                 cell, policy = _members(config, operation, name, action)
-                options = choices(config, operation, policy)
+                options = choices(config, operation, policy, action)
                 entry = {"choices": [_public_choice(config, option, cell, policy) for option in options
                                      if option.status != "retired"]}
-                if "default_selection" in cell:
-                    entry["default_selection"] = _default(options, cell["default_selection"]).selection()
+                entry["default_selection"] = _default(options, cell["default_selection"]).selection()
                 actions[action] = entry
-    return {"schema_version": 1, "package_version": version("wrangles"),
+    return {"schema_version": snap.version, "package_version": version("wrangles"),
             "configuration": {"source": snap.source, "version": snap.version, "revision": snap.revision},
             "callers": callers}
 
@@ -74,7 +78,7 @@ def main():
         print(contents, end="")
         return
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    target = args.output_dir / f"api-catalog-v1-{catalog['package_version']}-{snap.source}-{snap.revision}.json"
+    target = args.output_dir / f"api-catalog-v{catalog['schema_version']}-{catalog['package_version']}-{snap.source}-{snap.revision}.json"
     data = contents.encode("utf-8")
     temp = NamedTemporaryFile(dir=target.parent, delete=False)
     path = Path(temp.name)
@@ -86,7 +90,7 @@ def main():
             os.link(path, target)
         except FileExistsError:
             if target.read_bytes() != data:
-                parser.exit(1, "A different catalog already exists for this package and configuration revision.\n")
+                parser.exit(1, "A different ExAPI Catalog already exists for this package and configuration revision.\n")
     finally:
         path.unlink(missing_ok=True)
     print(target)

@@ -75,10 +75,11 @@ def test_generate_ai_resolves_model_at_call_time(
 ):
     if configured_model:
         override = tmp_path / "ai.yml"
-        override.write_text(json.dumps({
-            "version": 1,
-            "extract_ai": {"model": configured_model},
-        }), encoding="utf-8")
+        config = ai_config.load()
+        models = config["providers"]["openai"]["models"]
+        models["gpt-6-luna"]["default_for"].remove("generate.ai")
+        models[configured_model] = {"status": "active", "default_for": ["generate.ai"]}
+        override.write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))
     else:
         monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
@@ -112,7 +113,7 @@ def test_generate_ai_resolves_model_at_call_time(
             )
             assert result["length"] == "25mm"
         assert len(calls) == 1
-        assert calls[0]["model"] == (explicit_model or ai_config.extract_ai()["model"])
+        assert calls[0]["model"] == (explicit_model or configured_model or "gpt-6-luna")
         assert calls[0]["reasoning"] == {"effort": "low"}
     finally:
         ai_config.clear_cache()
@@ -277,7 +278,7 @@ def test_generate_uses_operation_defaults_and_preserves_overrides(
         default_concurrency=1, request_timeout_seconds=18, retries=2,
         strict=False, recipe_strict=True, reasoning={"effort": "medium"},
     )
-    config["providers"]["openai"]["endpoints"]["responses"] = "https://configured.example/responses"
+    config["providers"]["openai"]["apis"]["responses"]["endpoint"] = "https://configured.example/responses"
     override = tmp_path / "ai.yml"
     override.write_text(json.dumps(config), encoding="utf-8")
     monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))

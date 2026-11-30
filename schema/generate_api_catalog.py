@@ -1,4 +1,4 @@
-"""Generate a caller catalog using the installed WranglesPY package."""
+"""Generate the External API Catalog using the installed WranglesPY package."""
 
 from wrangles.api_config.catalog import main
 

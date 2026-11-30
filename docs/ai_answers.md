@@ -1,16 +1,14 @@
-# AI decisions
+# AI Decisions
 
 `ai.choose`, `ai.score`, `ai.true_false`, and `ai.decisions` provide structured
 answers to common types of questions about each input record, including
 probabilities and confidence. They support
 [Typesafe](https://docs.typesafe.ai/introduction) and
 [Microsoft Decision through OpenRouter](https://openrouter.ai/microsoft/microsoft-decision-1).
-`ai.answers` remains a compatibility alias for `ai.decisions`, in recipes and
-Python calls.
+Use `ai.decisions` (alias: `ai.answers`) in recipes and Python calls.
 
-The existing [AI model catalog](ai_configuration.md) supplies
-`provider: typesafe`, `protocol: systemone`, and the pinned model `jev-1.13.0`
-as defaults. `extract.ai` keeps its current API and behavior.
+The External API Registry (ExAPI Registry) supplies the default provider
+(`typesafe`), protocol (`systemone`), and model (`jev-1.13.0`). [Provider settings](ai_configuration.md#provider-settings)
 
 All four wrangles support [question templates](#questions-from-row-values):
 insert row values with `{{ column_name }}`, or use `for_each` to ask a question
@@ -535,11 +533,11 @@ named answers per input, in order. Question definitions match the YAML schema.
 For templates, pass dictionary records containing the referenced fields;
 `for_each.values` remains a field name in Python calls as well.
 
-## Runtime settings and compatibility
+## Runtime Settings and Compatibility
 
-Runtime options override the wrangle's catalog settings: `threads` controls
-concurrent requests, `timeout` is the per-attempt timeout in seconds, and
-`retries` counts additional attempts after the initial request. The defaults
+Runtime options override the wrangle's ExAPI Registry settings. Use `threads` to control
+concurrent requests, `timeout` to set the per-attempt timeout in seconds, and
+`retries` to set the number of additional attempts. The defaults
 are 10 threads, 30 seconds, and one retry. Use `retries: 0` to disable retries.
 Only transient failures are retried; invalid credentials, question definitions,
 and malformed results fail. Errors do not become fabricated answers.
@@ -566,14 +564,11 @@ results from being shared across different requests or credentials. Secrets
 and raw prompts are not written into cache keys or logs. Cache logging is
 disabled by default for these wrangles.
 
-In the packaged v3 configuration, `ai.decisions` and `ai.answers` select
+In the packaged v4 ExAPI Registry, `ai.decisions` (alias: `ai.answers`) selects
 TypeSafe Jev through System One. Select `provider: microsoft` on either
 composite name to reach Microsoft Decision-1 through OpenRouter Decisions.
 All four wrangles also accept `provider: openrouter`. Both composite names
 retain the existing `ai.answers` cache identity.
 
-Version-1 configurations use packaged decision defaults. A version-2 replacement
-uses its own `operations.ai.answers`, model roles and endpoint names, including
-the historical `openrouter.endpoints.systemone`. In v3 the selection lives under
-`callers.wranglespy.operations.ai.decisions.actions.wrangle.execute`.
-[Provider settings](ai_configuration.md#provider-settings) · [Caller catalog](api_configuration.md)
+Set the ExAPI Registry selection at `callers.wranglespy.operations.ai.decisions.actions.run`. Both wrangle names use this setting.
+[Provider settings](ai_configuration.md#provider-settings) · [External API Catalog](api_configuration.md)

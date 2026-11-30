@@ -37,7 +37,7 @@ def choose(data, questions, api_key=None, *, model=None, provider=None, protocol
     ``data`` is text/a record, or a list of input records. Each question supplies
     instructions and a mapping of option labels to descriptions (or None).
     A scalar input returns a named-answer dictionary; a list returns an ordered
-    list of those dictionaries. Model and runtime defaults come from the catalog.
+    list of those dictionaries. The External API Registry supplies model and runtime defaults.
 
     Instruction and criterion string values accept ``{{ field_name }}``
     references to input-record fields (spaces/punctuation become underscores).
@@ -94,8 +94,8 @@ def decisions(data, questions, api_key=None, *, model=None, provider=None, proto
     input record. Instructions and criteria support input-record templates and
     ``for_each`` as described in :func:`choose`. Outputs follow the corresponding
     individual wrangles; repeated results retain their source collection shape.
-    Configuration and cache identity retain the ``ai.answers`` role for
-    compatibility with existing catalogs and calls.
+    The ExAPI Registry resolves the ``ai.decisions`` operation for both wrangle
+    names. They also share a result cache.
     """
     return _run(data, questions, None, api_key=api_key, model=model, provider=provider,
                 protocol=protocol, threads=threads, timeout=timeout, retries=retries,

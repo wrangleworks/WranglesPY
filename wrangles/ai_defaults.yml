@@ -1,18 +1,22 @@
-version: 3
+version: 4
 
-# Pilot operations select defaults under callers. Unmigrated operations retain v2 roles.
+# External API Registry (ExAPI Registry). Caller actions select API bindings; model roles supply operation defaults.
 providers:
   openai:
-    endpoints:
-      responses: https://api.openai.com/v1/responses
-      chat_completions: https://api.openai.com/v1/chat/completions
-      embeddings: https://api.openai.com/v1/embeddings
+    apis:
+      responses:
+        endpoint: https://api.openai.com/v1/responses
+      chat_completions:
+        endpoint: https://api.openai.com/v1/chat/completions
+      embeddings:
+        endpoint: https://api.openai.com/v1/embeddings
     documentation:
       model_cards: https://developers.openai.com/api/docs/models
 
     models:
       gpt-6-luna:
         status: active
+        apis: [responses]
         applications: [data_extraction, description_writing]
         default_for: [global, test, extract.ai, generate.ai]
         defaults:
@@ -40,13 +44,14 @@ providers:
       text-embedding-3-small:
         applications: [embeddings]
         status: active
+        apis: [embeddings]
         default_for: [embeddings]
       text-embedding-3-large:
         applications: [embeddings]
         status: active
         default_for: []
 
-      # Older OpenAI models; status records each model's catalog lifecycle.
+      # Older OpenAI models; status records each model's lifecycle.
       gpt-5.4-mini:
         status: deprecated
         default_for: []
@@ -75,9 +80,10 @@ providers:
           text.verbosity: []
 
   google:
-    endpoints:
-      # The SDK adds /{api_version}/models/{model}:generateContent.
-      base_url: https://generativelanguage.googleapis.com
+    apis:
+      generate_content:
+        # The SDK appends /{api_version}/models/{model}:generateContent.
+        endpoint: https://generativelanguage.googleapis.com
     documentation:
       model_cards: https://deepmind.google/models/model-cards/
     models:
@@ -114,8 +120,9 @@ providers:
         supported_values:
           thinking_level: [low, medium, high]
   jina:
-    endpoints:
-      embeddings: https://api.jina.ai/v1/embeddings
+    apis:
+      embeddings:
+        endpoint: https://api.jina.ai/v1/embeddings
     documentation:
       model_cards: https://jina.ai/models
     # Existing Jina callers supply their model explicitly.
@@ -162,6 +169,20 @@ providers:
       api: https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request
       model_cards: https://openrouter.ai/microsoft/microsoft-decision-1
 
+  deepl:
+    apis:
+      translate:
+        # Wrangles-Translate selects the Free or Pro host using the resolved key.
+        endpoint: https://api.deepl.com/v2/translate
+        public_parameters: [source_language, target_language]
+        parameter_schema:
+          type: object
+          properties:
+            source_language: {type: string}
+            target_language: {type: string}
+          required: [target_language]
+          additionalProperties: false
+
   serpapi:
     apis:
       google:
@@ -179,8 +200,9 @@ providers:
           additionalProperties: true
 
   huggingface:
-    endpoints:
-      hf_inference: https://router.huggingface.co/hf-inference/models
+    apis:
+      hf_inference:
+        endpoint: https://router.huggingface.co/hf-inference/models
     documentation:
       api: https://huggingface.co/docs/inference-providers/en/providers/hf-inference
     # The generic task wrangle requires an explicit model; no task-wide default.
@@ -190,10 +212,12 @@ providers:
     # Reserved for a future adapter; no runtime support is implied.
     models: {}
 
+# credential_sources names the provisioning policy by key owner. The runtime supplies the key.
 operations:
   ai.choose:
     provider: typesafe
     protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -208,6 +232,7 @@ operations:
   ai.score:
     provider: typesafe
     protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -222,6 +247,7 @@ operations:
   ai.true_false:
     provider: typesafe
     protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -235,10 +261,14 @@ operations:
         log_every: 0
   ai.decisions:
     actions:
-      wrangle.execute:
+      run:
         compatible_apis:
-          - {provider: typesafe, api: systemone}
-          - {provider: openrouter, api: decisions}
+          - provider: typesafe
+            api: systemone
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+          - provider: openrouter
+            api: decisions
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
         defaults:
           decimals: 2
           default_concurrency: 10
@@ -253,13 +283,40 @@ operations:
             log_every: 0
   search.ai_mode:
     actions:
-      wrangle.execute:
-        compatible_apis: [{provider: serpapi, api: google_ai_mode}]
+      run:
+        compatible_apis:
+          - provider: serpapi
+            api: google_ai_mode
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
         fixed_query: {output: md}
         defaults: {include_raw_response: false, default_concurrency: 10}
+  translate:
+    actions:
+      run:
+        compatible_apis:
+          - provider: deepl
+            api: translate
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+  # Backend services own these actions. A deployment can bind a caller and
+  # declare its verified public key_id on the matching compatible API.
+  lookup.semantic:
+    actions:
+      edit:
+        compatible_apis:
+          - provider: openai
+            api: embeddings
+            credential_sources: {service: aws_secrets_manager}
+  notes:
+    actions:
+      summarize:
+        compatible_apis:
+          - provider: openai
+            api: responses
+            credential_sources: {service: aws_secrets_manager}
   extract.ai:
     provider: openai
     protocol: responses
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 32
       request_timeout_seconds: 12
@@ -285,6 +342,7 @@ operations:
   generate.ai:
     provider: openai
     protocol: responses
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 20
       request_timeout_seconds: 90
@@ -294,6 +352,7 @@ operations:
   embeddings:
     provider: openai
     protocol: embeddings
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       default_concurrency: 10
       request_timeout_seconds: 30
@@ -303,6 +362,7 @@ operations:
   search.retrieve_link_content:
     provider: google
     protocol: generate_content
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     defaults:
       api_version: v1beta
       default_concurrency: 10
@@ -311,6 +371,7 @@ operations:
   huggingface:
     provider: huggingface
     protocol: hf_inference
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
     requires_model: true
     defaults:
       request_timeout_seconds: 30
@@ -321,9 +382,13 @@ callers:
     operations:
       ai.decisions:
         actions:
-          wrangle.execute:
+          run:
             default_selection: {provider: typesafe, api: systemone, model: jev-1.13.0}
       search.ai_mode:
         actions:
-          wrangle.execute:
+          run:
             default_selection: {provider: serpapi, api: google_ai_mode}
+      translate:
+        actions:
+          run:
+            default_selection: {provider: deepl, api: translate}

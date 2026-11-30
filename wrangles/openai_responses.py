@@ -371,14 +371,6 @@ def supports_reasoning(model: str) -> bool:
     )
 
 
-def _supported_values(model: str, option: str):
-    # Legacy files retain their boolean capability overrides. In version 2,
-    # the declared enum is authoritative, including an empty unsupported set.
-    if _ai_config.load()["version"] == 2:
-        return _ai_config.model_supported_values(model).get(option)
-    return None
-
-
 def supports_reasoning_effort(model: str, effort: str) -> bool:
     """
     Return whether a model supports a specific reasoning effort.
@@ -391,7 +383,7 @@ def supports_reasoning_effort(model: str, effort: str) -> bool:
     if not supports_reasoning(model):
         return False
 
-    allowed = _supported_values(model, "reasoning.effort")
+    allowed = _ai_config.model_supported_values(model).get("reasoning.effort")
     if allowed is not None and effort is not None:
         return effort in allowed
     effort = str(effort or "").strip().lower()
@@ -399,9 +391,6 @@ def supports_reasoning_effort(model: str, effort: str) -> bool:
         return True
 
     model = (model or "").strip().lower()
-    capabilities = _ai_config.model_capabilities(model)
-    if "reasoning_none" in capabilities:
-        return capabilities["reasoning_none"]
     if "-pro" in model:
         return False
 
@@ -413,13 +402,11 @@ def supports_verbosity(model: str, verbosity: str) -> bool:
     """
     Return whether a model supports the requested text verbosity.
     """
-    allowed = _supported_values(model, "text.verbosity")
+    allowed = _ai_config.model_supported_values(model).get("text.verbosity")
     if allowed is not None:
         return verbosity in allowed
     model = (model or "").strip().lower()
-    return _ai_config.model_capabilities(model).get(
-        "low_verbosity", model.startswith("gpt-5")
-    )
+    return model.startswith("gpt-5")
 
 
 def supports_low_verbosity(model: str) -> bool:

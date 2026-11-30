@@ -26,7 +26,7 @@ def retrieval_configuration(monkeypatch, tmp_path):
         "retries": 0,
         "temperature": 0.17,
     })
-    config["providers"]["google"]["endpoints"]["base_url"] = "https://google.example/gemini"
+    config["providers"]["google"]["apis"]["generate_content"]["endpoint"] = "https://google.example/gemini"
     path = tmp_path / "ai.yml"
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     monkeypatch.setenv("WRANGLES_AI_CONFIG", str(path))

@@ -60,7 +60,7 @@ The packaged defaults are defined in
 | Local result-cache TTL | 3,600 seconds | Lifetime within one warm Python/Lambda process |
 
 Recipes and direct Python calls can override the first four settings for one
-call. A deployment can replace the complete packaged AI configuration by
+call. A deployment can select a complete v4 External API Registry (ExAPI Registry) by
 setting `WRANGLES_AI_CONFIG`.
 
 Use `store: false` to opt out of Responses storage for a call. This setting is
