@@ -1,4 +1,3 @@
-import time
 import wrangles
 from wrangles.connectors import memory
 import pandas as pd
@@ -9,7 +8,6 @@ def test_memory_write():
     Test memory connector
     without setting an ID
     """
-    time.sleep(10)
     memory.dataframes = {}
     wrangles.recipe.run(
         """
@@ -58,7 +56,6 @@ def test_memory_write_id():
 def test_memory_write_args():
     """
     Test memory connector with custom arguments
-    Sleep to prevent overlap with other tests
     """
     wrangles.recipe.run(
         """
@@ -84,7 +81,6 @@ def test_memory_write_args():
 def test_memory_write_multiple():
     """
     Test memory connector with multiple outputs
-    Sleep to prevent overlap with other tests
     """
     wrangles.recipe.run(
         """
@@ -150,7 +146,6 @@ def test_memory_read():
     Test memory connector
     with setting an ID
     """
-    time.sleep(5)
     wrangles.recipe.run(
         """
         read:
@@ -442,7 +437,6 @@ def test_queue():
     )
 
 def test_clear():
-    time.sleep(20)
     memory.queue.append("a")
     memory.variables["placeholder"] = "value"
     memory.dataframes["placeholder"] = "value"

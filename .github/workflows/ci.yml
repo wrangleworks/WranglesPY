@@ -87,20 +87,33 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Set up Python
+        id: python
         uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements*.txt
+            setup.py
+            setup.cfg
+            .github/workflows/ci.yml
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+
       - name: Install the Windows Python 3.14 lxml wheel
         if: runner.os == 'Windows' && matrix.python-version == '3.14'
-        run: python -m pip install -r requirements-windows-cp314.txt
+        run: uv pip install --python "${{ steps.python.outputs.python-path }}" -r requirements-windows-cp314.txt
 
       - name: Install Dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest==9.0.2 lorem pytest-mock jsonschema==4.26.0
-          pip install -r requirements-full.txt
-          pip install .
+          uv pip install --python "${{ steps.python.outputs.python-path }}" pytest==9.0.2 lorem pytest-mock jsonschema==4.26.0
+          uv pip install --python "${{ steps.python.outputs.python-path }}" -r requirements-full.txt
+          uv pip install --python "${{ steps.python.outputs.python-path }}" .
 
       - name: Verify process pools and the recipe launcher
         if: matrix.python-version == '3.13'
@@ -115,7 +128,7 @@ jobs:
           tests/recipes/wrangles/test_main.py::TestConcurrent::test_multiprocess
 
       - name: Run Tests
-        run: pytest
+        run: python -m pytest --durations=25
         env:
           WRANGLES_USER: ${{ secrets.WRANGLES_USER }}
           WRANGLES_PASSWORD: ${{ secrets.WRANGLES_PASSWORD }}
@@ -139,16 +152,29 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Set up Python
+        id: python
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements*.txt
+            setup.py
+            setup.cfg
+            .github/workflows/ci.yml
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+
       - name: Install Dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest==9.0.2 lorem pytest-mock
-          pip install -r requirements-full.txt
-          pip install .
+          uv pip install --python "${{ steps.python.outputs.python-path }}" pytest==9.0.2 lorem pytest-mock
+          uv pip install --python "${{ steps.python.outputs.python-path }}" -r requirements-full.txt
+          uv pip install --python "${{ steps.python.outputs.python-path }}" .
 
       - name: Check pytest-local.ini is in sync
         run: python scripts/check_pytest_local_config.py
@@ -205,10 +231,57 @@ jobs:
           name: schema
           path: schema/schema.json
 
+  # Keep the existing required PR check independent of the test matrices.
   build:
     runs-on: ubuntu-latest
+    needs: [config]
+    if: github.event_name == 'pull_request' && needs.config.outputs.run_build == 'true'
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+
+      # Extract metadata (tags, labels) for Docker
+      # https://github.com/docker/metadata-action
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+      # Build and load the PR CI test image without publishing it.
+      # https://github.com/docker/build-push-action
+      - name: Build and push CI test image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.config.outputs.build_tag }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Validate pull request test image
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.config.outputs.build_tag }}
+        run: |
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
+            "$IMAGE" \
+            python /workspace/scripts/container_smoke.py
+          docker run --rm "$IMAGE" python -m pip check
+          docker run --rm "$IMAGE" python -m pip freeze
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
+            --workdir /workspace/tests/fixtures \
+            "$IMAGE" \
+            sh -c 'wrangles.recipe recipe-basic.wrgl.yml && wrangles.recipe recipe_custom_function.wrgl.yml -f custom_functions.py'
+
+  build-push:
+    runs-on: ubuntu-latest
     needs: [config, pytest, test-pip-install, test-generate-schema]
-    if: needs.config.outputs.run_build == 'true'
+    if: needs.config.outputs.push_image == 'true'
     permissions:
       contents: read
       packages: write
@@ -236,7 +309,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
 
-      # Build and push the CI test image with Buildx (build only, never push, on PRs)
+      # Build only after the push validation jobs have passed.
       # https://github.com/docker/build-push-action
       - name: Build and push CI test image
         id: build
@@ -248,27 +321,10 @@ jobs:
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.config.outputs.build_tag }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      - name: Validate pull request test image
-        if: needs.config.outputs.push_image != 'true'
-        env:
-          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.config.outputs.build_tag }}
-        run: |
-          docker run --rm \
-            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
-            "$IMAGE" \
-            python /workspace/scripts/container_smoke.py
-          docker run --rm "$IMAGE" python -m pip check
-          docker run --rm "$IMAGE" python -m pip freeze
-          docker run --rm \
-            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
-            --workdir /workspace/tests/fixtures \
-            "$IMAGE" \
-            sh -c 'wrangles.recipe recipe-basic.wrgl.yml && wrangles.recipe recipe_custom_function.wrgl.yml -f custom_functions.py'
-
   test-container:
     runs-on: ubuntu-latest
     if: needs.config.outputs.push_image == 'true'
-    needs: [config, build]
+    needs: [config, build-push]
     container:
       image: ghcr.io/wrangleworks/wrangles:${{ needs.config.outputs.build_tag }}
     env:
@@ -299,7 +355,7 @@ jobs:
           pip install pytest==9.0.2 lorem pytest-mock jsonschema==4.26.0
 
       - name: Run Tests
-        run: pytest
+        run: python -m pytest --durations=25
 
       - name: Run Recipe (Remote)
         run: wrangles.recipe 42f319a8-0849-4177
@@ -317,7 +373,7 @@ jobs:
     name: Promote CI Test Image
     runs-on: ubuntu-latest
     if: needs.config.outputs.push_image == 'true'
-    needs: [config, build, test-container]
+    needs: [config, build-push, test-container]
     permissions:
       contents: read
       packages: write
@@ -336,4 +392,4 @@ jobs:
             "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
         env:
           RELEASE_TAG: ${{ needs.config.outputs.release_tag }}
-          DIGEST: ${{ needs.build.outputs.digest }}
+          DIGEST: ${{ needs.build-push.outputs.digest }}
