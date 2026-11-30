@@ -37,9 +37,6 @@ duckdb>=1.0.0
 # NoSQL
 pymongo
 
-# CRM
-simple-salesforce
-
 # Notifications
 apprise
 

@@ -6,6 +6,9 @@
 # Core + light optional requirements
 -r requirements.txt
 
+# Salesforce CRM
+simple-salesforce
+
 # SQL databases
 sqlalchemy>=2.0,<3.0
 pyodbc>=5.0.0
