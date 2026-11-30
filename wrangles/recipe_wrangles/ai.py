@@ -285,6 +285,7 @@ for _name, _kind in (("choose", "choose"), ("score", "score"),
                      ("true_false", "true_false"), ("decisions", None), ("answers", None)):
     _definition = _schema(_kind)
     if _name == "answers":
+        _definition["status"] = "legacy"
         _definition["description"] = "Compatibility alias for `ai.decisions`. " + _definition["description"]
     if _kind is None:
         _definition["description"] += " Configuration and cache identity retain the existing `ai.answers` role."
@@ -292,7 +293,7 @@ for _name, _kind in (("choose", "choose"), ("score", "score"),
 
 
 _skill_ref = {"type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"}
-for _name in ("agent", "skill"):
+for _name, _catalog_id in (("agent", "155"), ("skill", "156")):
     _properties = {
         "input": {"oneOf": [{"type": "string"}, {"type": "array", "minItems": 1,
                    "uniqueItems": True, "items": {"type": "string"}}]},
@@ -307,6 +308,7 @@ for _name in ("agent", "skill"):
         "timeout": {"type": "number", "exclusiveMinimum": 0, "default": 120},
     }
     _definition = {"type": "object", "additionalProperties": False,
+        "catalog_id": _catalog_id, "status": "active",
         "description": "Apply instructions or a local Skill to the complete supplied dataframe using the optional local Copilot SDK and OpenAI BYOK.",
         "required": ["input", "output"], "properties": _properties}
     if _name == "agent":
