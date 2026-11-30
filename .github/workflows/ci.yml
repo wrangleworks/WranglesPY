@@ -115,8 +115,11 @@ jobs:
           tests/recipes/wrangles/test_main.py::TestConcurrent::test_multiprocess
 
       - name: Run Tests
-        run: pytest
+        run: python -m pytest --durations=25
         env:
+          # Only the three explicitly reviewed live model cases run once per main PR.
+          # Keep dev PRs, pushes, and all unmarked/platform checks unfiltered.
+          PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && (matrix.os != 'ubuntu-latest' || matrix.python-version != '3.13') && '-m "not live_model"' || '' }}
           WRANGLES_USER: ${{ secrets.WRANGLES_USER }}
           WRANGLES_PASSWORD: ${{ secrets.WRANGLES_PASSWORD }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
