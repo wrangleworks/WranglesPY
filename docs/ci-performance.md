@@ -14,7 +14,9 @@ It changes scheduling and dependency setup before changing coverage.
 - The pytest matrix and local-config guard use pinned uv with its download cache.
   Every install targets the interpreter returned by setup-python. Requirements,
   local package installation, test pins, and the Windows 3.14 lxml workaround
-  are retained. Package-install smoke jobs continue to use real pip installs.
+  are retained. The Windows 3.14 wheel bootstrap keeps pip because uv cannot
+  consume its direct wheel URL through --find-links. Package-install smoke jobs
+  continue to use real pip installs.
 - Memory tests no longer spend 35 seconds sleeping around synchronous operations.
 - Both matrix and container pytest runs report the slowest 25 test durations.
 

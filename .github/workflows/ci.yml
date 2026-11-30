@@ -107,7 +107,8 @@ jobs:
 
       - name: Install the Windows Python 3.14 lxml wheel
         if: runner.os == 'Windows' && matrix.python-version == '3.14'
-        run: uv pip install --python "${{ steps.python.outputs.python-path }}" -r requirements-windows-cp314.txt
+        # uv cannot consume this direct wheel URL through --find-links.
+        run: python -m pip install -r requirements-windows-cp314.txt
 
       - name: Install Dependencies
         run: |
