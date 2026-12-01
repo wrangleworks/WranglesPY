@@ -176,9 +176,9 @@ The python package can be installed using [pip](https://pip.pypa.io/en/stable/ge
 pip install wrangles
 ```
 
-This installs the core package, which covers the vast majority of use cases: all data wrangles, recipe execution, Excel/CSV/JSON file I/O, HTTP connectors, SQLite, DuckDB, MongoDB, AWS S3, SFTP/SSH, notifications, and the OpenAI/Gemini/SerpAPI integrations.
+This installs the core package, which covers the vast majority of use cases: all data wrangles, recipe execution, Excel/CSV/JSON/Parquet file I/O, HTTP connectors, SQLite, DuckDB, MongoDB, AWS S3, SFTP/SSH, notifications, and the OpenAI/Gemini/SerpAPI integrations.
 
-### Full install (adds Salesforce, SQL Server, Access, PostgreSQL, MySQL, and Parquet files)
+### Full install (adds Salesforce, SQL Server, Access, PostgreSQL, and MySQL)
 
 Some connectors depend on larger SDKs or platform-specific packages and aren't included by default:
 
@@ -189,12 +189,11 @@ Some connectors depend on larger SDKs or platform-specific packages and aren't i
 | Microsoft Access | `pyodbc` |
 | PostgreSQL | `psycopg2-binary`, `sqlalchemy` |
 | MySQL | `sqlalchemy` (`pymysql` itself is already in the core install) |
-| Parquet files | `pyarrow` |
 
 Install just the ones you need (e.g. `pip install pyodbc` for Access only), or install all of them at once:
 
 ```shell
-pip install simple-salesforce sqlalchemy pyodbc pymssql psycopg2-binary pyarrow
+pip install simple-salesforce sqlalchemy pyodbc pymssql psycopg2-binary
 ```
 
 For Salesforce only, install `simple-salesforce` alongside Wrangles:
