@@ -90,10 +90,18 @@ def load_snapshot(path=None):
     return Snapshot(config, "packaged" if packaged else "replacement", digest)
 
 
+def _current_caller():
+    return _CALLER.get()
+
+
+def _set_caller(caller):
+    return _CALLER.set(ai_config._string(caller, "caller"))
+
+
 @contextmanager
 def caller_context(caller):
     """Carry the originating application's selection through a hosted Python run."""
-    token = _CALLER.set(ai_config._string(caller, "caller"))
+    token = _set_caller(caller)
     try:
         yield
     finally:
@@ -331,7 +339,7 @@ def resolve(operation, *, caller=None, action=ACTION, provider=None, api=None,
     snap = snapshot if snapshot is not None else load_snapshot()
     config = snap._config
     if caller is None:
-        caller = _CALLER.get()
+        caller = _current_caller()
     cell, policy = _members(config, operation, caller, action)
     controls = EXTRACTION_CONTROLS if operation == EXTRACT else CONTROLS.get(operation, ())
     if set(overrides or {}).difference(controls):

@@ -652,6 +652,44 @@ def test_missing_extraction_action_is_unavailable_in_its_caller_context(replace)
         assert api_config.resolve("extract.ai", action="edit").choice.model == "gpt-6-luna"
     assert api_config.resolve("extract.ai").choice.model == "gpt-6-luna"
 
+
+def worker_model(registry_file, operation):
+    snapshot = api_config.load_snapshot(registry_file)
+    return api_config.resolve(operation, snapshot=snapshot).choice.model
+
+
+@pytest.mark.parametrize(("wrangle", "options"), [
+    ("batch", {"threads": 1, "batch_size": 1}),
+    ("concurrent", {"max_concurrency": 1}),
+])
+def test_process_wrangles_use_the_originating_callers_model(tmp_path, wrangle, options):
+    config = api_config.load_snapshot().config
+    xl_run = config["callers"]["wranglesxl"]["operations"]["extract.ai"]["actions"]["run"]
+    xl_run["default_selection"]["model"] = "gpt-6-sol"
+    registry = tmp_path / "registry.yml"
+    registry.write_text(yaml.safe_dump(config), encoding="utf-8")
+    step = {"custom.worker_model": {"registry_file": str(registry), "operation": "extract.ai", "output": "model"}}
+    recipe = {"wrangles": [{wrangle: {**options, "use_multiprocessing": True, "wrangles": [step]}}]}
+
+    with api_config.caller_context("wranglesxl"):
+        result = wrangles.recipe.run(recipe, dataframe=pd.DataFrame({"row": [1, 2]}), functions=worker_model,
+                                     variables={"applied_permission_group": None, "caller": "wranglespy"})
+    assert result["model"].tolist() == ["gpt-6-sol", "gpt-6-sol"]
+    assert worker_model(registry, "extract.ai") == "gpt-6-luna"
+
+
+@pytest.mark.parametrize(("connector", "use_processes"), [("concurrent", True), ("matrix", True), ("matrix", False)])
+def test_connector_workers_honor_missing_xl_action(connector, use_processes):
+    step = {"custom.worker_model": {"registry_file": str(ai_config.config_path()), "operation": DECISIONS}}
+    run = getattr(wrangles.connectors, connector).run
+    variables = {"applied_permission_group": [None] if connector == "matrix" else None}
+
+    assert api_config.resolve(DECISIONS).choice.model == JEV["model"]
+    with api_config.caller_context("wranglesxl"), pytest.raises(ValueError, match=r"wranglesxl/ai\.decisions/run"):
+        run(run=[step], max_concurrency=1, use_multiprocessing=use_processes,
+            functions=worker_model, variables=variables)
+
+
 def test_model_schema_references_are_validated_locally_and_private_choices_stay_private(replace):
     config = api_config.load_snapshot().config
     model = config["providers"]["openai"]["models"]["gpt-6-sol"]
