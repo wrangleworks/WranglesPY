@@ -5,6 +5,7 @@ from importlib.metadata import version
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 from urllib.parse import parse_qs, urlsplit
 
@@ -41,7 +42,15 @@ def isolate(monkeypatch):
         if key.startswith("WRANGLES_AI_CACHE_"):
             monkeypatch.delenv(key)
     monkeypatch.setattr(wrangles.auth, "get_applied_permission_group", lambda: None)
-    monkeypatch.setattr("socket.socket.connect", lambda *args: pytest.fail("Unexpected network request"))
+    real_connect = socket.socket.connect
+
+    def connect_local(sock, address):
+        # The multiprocessing forkserver starts workers over a local Unix socket.
+        if sock.family == getattr(socket, "AF_UNIX", None):
+            return real_connect(sock, address)
+        pytest.fail("Unexpected network request")
+
+    monkeypatch.setattr(socket.socket, "connect", connect_local)
     for provider in ("TYPESAFE", "OPENROUTER", "SERPAPI"):
         monkeypatch.setenv(provider + "_API_KEY", "offline-" + provider.lower())
     ai_config.clear_cache()
