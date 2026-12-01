@@ -68,10 +68,15 @@ def model_enums(entry):
     """Provide the declared model choices used by the inference and embedding adapters."""
     values = dict(entry.get("supported_values", {}))
     schema = entry.get("parameter_schema", {})
+    clauses = list(_clauses(schema))
     for parameter, path in MODEL_PARAMETERS.items():
         if path in values:
             raise ValueError(f"Declare {parameter} in the model parameter_schema.")
-        node = schema.get("properties", {}).get(parameter, True)
+        constraints = [
+            clause.get("properties", {}).get(parameter, True) if isinstance(clause, dict) else clause
+            for clause in clauses
+        ]
+        node = constraints[0] if len(constraints) == 1 else {"allOf": constraints}
         candidates = _enum_candidates(node, schema, set())
         if candidates is not None:
             if any(not isinstance(item, str) or not item.strip() for item in candidates):

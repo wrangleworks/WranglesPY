@@ -2489,3 +2489,43 @@ def test_declared_provider_parameters_reach_the_request_and_public_choice(extrac
     assert sent[0]["text"]["verbosity"] == choice["defaults"]["text"]["verbosity"] == "high"
     assert sent[0]["max_output_tokens"] == 200
     assert "max_output_tokens" not in json.dumps(choice)
+
+
+@pytest.mark.parametrize("schema,allowed", [
+    ({"allOf": [{"properties": {"verbosity": False}}]}, []),
+    ({
+        "properties": {"verbosity": {"enum": ["low", "medium", "high"]}},
+        "allOf": [
+            {"properties": {"verbosity": {"not": {"const": "low"}}}},
+            {"allOf": [{"properties": {"verbosity": {"not": {"const": "high"}}}}]},
+        ],
+    }, ["medium"]),
+], ids=["forbidden", "intersected"])
+def test_model_allof_verbosity_matches_catalog_and_request(extraction_config, monkeypatch, schema, allowed):
+    from jsonschema import Draft202012Validator
+
+    config, save = extraction_config
+    model = config["providers"]["openai"]["models"]["gpt-5.4-mini"]
+    model["parameter_schema"] = schema
+    del model["defaults"]["text"]
+    save()
+    sent = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response())
+
+    operations = api_config.export_catalog()["callers"]["wranglespy"]["operations"]
+    choices = operations["extract.ai"]["actions"]["run"]["choices"]
+    choice = next(c for c in choices if c["api"] == "responses" and c["model"] == "gpt-5.4-mini")
+    validator = Draft202012Validator(choice["parameter_schema"])
+    assert [v for v in ("low", "medium", "high") if validator.is_valid({"verbosity": v})] == allowed
+
+    for verbosity in (None, "medium"):
+        extract.ai("wrench 25mm", "key", model=choice["model"], verbosity=verbosity,
+                   output={"length": {"type": "string"}}, cache=False)
+    default_request, explicit_request = sent
+    assert "verbosity" not in default_request["text"]
+    assert "verbosity" not in choice["defaults"].get("text", {})
+    if "medium" in allowed:
+        assert explicit_request["text"]["verbosity"] == "medium"
+    else:
+        assert "verbosity" not in explicit_request["text"]
