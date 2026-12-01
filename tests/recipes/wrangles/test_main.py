@@ -1,3 +1,4 @@
+import json
 import re
 
 import pytest
@@ -6,6 +7,7 @@ import pandas as pd
 import numpy as np
 import time
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 from wrangles.recipe_wrangles.main import lookup  
 
@@ -240,6 +242,171 @@ class TestClassify:
             })
         )
         assert df.empty and df.columns.tolist() == ['Col1', 'Class1']
+
+    MODEL_ID = '12345678-0000-0001'
+    LEGACY_MODEL_ID = '12345678-0000-0002'
+    LEAF = 'Garden Supplies >> Plant Care >> Watering Cans'
+
+    @pytest.fixture
+    def requests_sent(self):
+        """
+        Stub the API so these tests can run without a live classifier or credentials.
+        The recipe runner, classifier client, and batching code still build the
+        requests that the tests inspect.
+        """
+        def model(model_id):
+            metadata = {'purpose': 'classify', 'batch_size': 2}
+            if model_id == self.MODEL_ID:
+                metadata['settings'] = {'leaf_masks_in_body': True}
+            return metadata
+
+        calls = []
+
+        def request(**kwargs):
+            calls.append(kwargs)
+            body = kwargs['json']
+            descriptions = body['input'] if isinstance(body, dict) else body
+            return SimpleNamespace(status_code=200, json=lambda: ['category'] * len(descriptions))
+
+        with (
+            patch('wrangles.data.model', side_effect=model),
+            patch('wrangles.auth.get_access_token', return_value='local-test-token'),
+            patch('wrangles.utils.request_retries', side_effect=request),
+        ):
+            yield calls
+
+    @pytest.mark.parametrize(('value', 'inline'), [
+        (None, True),
+        ([LEAF], False),
+        (repr([LEAF]), False),
+        (LEAF, False),
+    ], ids=['yaml-list', 'list-variable', 'function-string', 'single-path'])
+    def test_recipe_sends_leaf_mask_in_each_batch(self, requests_sent, value, inline):
+        """
+        Test that the recipe sends the full leaf mask with each batch.
+        """
+        mask = json.dumps([self.LEAF]) if inline else '${mask_positive}'
+        df = wrangles.recipe.run(
+            f"""
+            wrangles:
+                - classify:
+                    input: Description
+                    output: Class
+                    model_id: {self.MODEL_ID}
+                    mask_positive: {mask}
+            """,
+            dataframe=pd.DataFrame({'Description': ['one', 'two', 'three']}),
+            variables={'mask_positive': value},
+        )
+        assert df['Class'].tolist() == ['category'] * 3
+        assert [call['json'] for call in requests_sent] == [
+            {'input': ['one', 'two'], 'mask_positive': [self.LEAF]},
+            {'input': ['three'], 'mask_positive': [self.LEAF]},
+        ]
+        assert all(
+            call['params'] == {'responseFormat': 'array', 'model_id': self.MODEL_ID}
+            for call in requests_sent
+        )
+
+    @pytest.mark.parametrize('targets', ['Garden Supplies', ['Garden Supplies'], "['Garden Supplies']"])
+    def test_l1_mask_uses_single_serialized_query_parameter(self, requests_sent, targets):
+        """
+        Test that L1 masks are sent as a single serialized query parameter.
+        """
+        df = wrangles.recipe.run(
+            """
+            read:
+            - test:
+                rows: 1
+                values:
+                    Description: one
+            wrangles:
+                - classify:
+                    input: Description
+                    output: Class
+                    model_id: ${classifier_model}
+                    mask_positive: ${mask_positive}
+            """,
+            variables={'classifier_model': self.MODEL_ID, 'mask_positive': targets},
+        )
+        assert df['Class'][0] == 'category'
+        call, = requests_sent
+        assert call['params']['mask_positive'] == '["Garden Supplies"]'
+        assert call['json'] == ['one']
+
+    def test_large_negative_mask_stays_in_body(self, requests_sent):
+        """
+        Test that a large negative leaf mask is sent in the request body.
+        """
+        leaves = [f'Garden Supplies >> Plant Care >> Item {index}' for index in range(3500)]
+        wrangles.recipe.run(
+            """
+            read:
+            - test:
+                rows: 1
+                values:
+                    Description: one
+            wrangles:
+                - classify:
+                    input: Description
+                    output: Class
+                    model_id: ${classifier_model}
+                    mask_positive: []
+                    mask_negative: ${mask_negative}
+            """,
+            variables={'classifier_model': self.MODEL_ID, 'mask_negative': leaves},
+        )
+        call, = requests_sent
+        assert call['json'] == {'input': ['one'], 'mask_negative': leaves}
+        assert call['params'] == {'responseFormat': 'array', 'model_id': self.MODEL_ID}
+
+    def test_rejects_two_populated_masks(self, requests_sent):
+        """
+        Test that a recipe with both masks populated fails before the request.
+        """
+        with pytest.raises(ValueError, match='Specify either mask_positive or mask_negative'):
+            wrangles.recipe.run(
+                """
+                read:
+                - test:
+                    rows: 1
+                    values:
+                        Description: one
+                wrangles:
+                    - classify:
+                        input: Description
+                        output: Class
+                        model_id: ${classifier_model}
+                        mask_positive: ${leaves}
+                        mask_negative: ${leaves}
+                """,
+                variables={'classifier_model': self.MODEL_ID, 'leaves': [self.LEAF]},
+            )
+        assert requests_sent == []
+
+    def test_other_models_keep_their_existing_mask_transport(self, requests_sent):
+        """
+        Test that a model without body-mask support uses the query parameter.
+        """
+        wrangles.recipe.run(
+            """
+            read:
+            - test:
+                rows: 1
+                values:
+                    Description: one
+            wrangles:
+                - classify:
+                    input: Description
+                    output: Class
+                    model_id: ${classifier_model}
+                    mask_positive: ${mask_positive}
+            """,
+            variables={'classifier_model': self.LEGACY_MODEL_ID, 'mask_positive': self.LEAF},
+        )
+        call, = requests_sent
+        assert call['params']['mask_positive'] == self.LEAF
+        assert call['json'] == ['one']
 
 
 class TestCleanWhitespace:
