@@ -1,0 +1,1398 @@
+{
+  "callers": {
+    "wranglespy": {
+      "operations": {
+        "ai.decisions": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "systemone",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "model": "jev-1.13.0",
+                  "provider": "typesafe",
+                  "status": "active"
+                },
+                {
+                  "api": "decisions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "model": "microsoft-decision-1",
+                  "provider": "microsoft",
+                  "routed_via": {
+                    "api": "decisions",
+                    "provider": "openrouter"
+                  },
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "systemone",
+                "model": "jev-1.13.0",
+                "provider": "typesafe"
+              }
+            }
+          }
+        },
+        "embeddings": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "model": "text-embedding-3-small",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "model": "text-embedding-3-large",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1,
+                    "task": "text-matching"
+                  },
+                  "model": "jina-embeddings-v5-omni-small",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "task": {
+                        "enum": [
+                          "retrieval.query",
+                          "retrieval.passage",
+                          "text-matching",
+                          "clustering",
+                          "classification"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "jina",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "embeddings",
+                "model": "text-embedding-3-small",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "extract.ai": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-5.4-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true
+                  },
+                  "model": "gpt-4o",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true
+                  },
+                  "model": "gpt-4o-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-5.4-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true
+                  },
+                  "model": "gpt-4o",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true
+                  },
+                  "model": "gpt-4o-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "search.ai_mode": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "google_ai_mode",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "include_raw_response": false
+                  },
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "gl": {
+                        "type": "string"
+                      },
+                      "hl": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "serpapi"
+                }
+              ],
+              "default_selection": {
+                "api": "google_ai_mode",
+                "provider": "serpapi"
+              }
+            }
+          }
+        },
+        "translate": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "translate",
+                  "defaults": {},
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "source_language": {
+                        "type": "string"
+                      },
+                      "target_language": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "target_language"
+                    ],
+                    "type": "object"
+                  },
+                  "provider": "deepl"
+                }
+              ],
+              "default_selection": {
+                "api": "translate",
+                "provider": "deepl"
+              }
+            }
+          }
+        }
+      }
+    },
+    "wranglesxl": {
+      "operations": {
+        "embeddings": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "model": "text-embedding-3-small",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "model": "text-embedding-3-large",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1,
+                    "task": "text-matching"
+                  },
+                  "model": "jina-embeddings-v5-omni-small",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "task": {
+                        "enum": [
+                          "retrieval.query",
+                          "retrieval.passage",
+                          "text-matching",
+                          "clustering",
+                          "classification"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "jina",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "embeddings",
+                "model": "text-embedding-3-small",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "extract.ai": {
+          "actions": {
+            "edit": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-5.4-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true
+                  },
+                  "model": "gpt-4o",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true
+                  },
+                  "model": "gpt-4o-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-5.4-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true
+                  },
+                  "model": "gpt-4o",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true
+                  },
+                  "model": "gpt-4o-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "provider": "openai"
+              }
+            },
+            "run": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-5.4-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true
+                  },
+                  "model": "gpt-4o",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true
+                  },
+                  "model": "gpt-4o-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-6-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "model": "gpt-5.4-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true
+                  },
+                  "model": "gpt-4o",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "chat_completions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "strict": true
+                  },
+                  "model": "gpt-4o-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": false,
+                      "verbosity": false
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "provider": "openai"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "configuration": {
+    "revision": "61cfd972af46c32cf6a4221e50bacad87b65f5f5ca5cda8db8c0a07031f29108",
+    "source": "packaged",
+    "version": 4
+  },
+  "package_version": "1.20.5",
+  "schema_version": 4
+}

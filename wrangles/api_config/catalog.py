@@ -12,6 +12,9 @@ from .parameters import public_schema
 from .resolver import EMBEDDINGS, EXTRACT, _effective, _members, _default, choices, load_snapshot
 
 
+_CATALOG_FILENAME = "external_api_catalog.json"
+
+
 def _public_choice(config, operation, choice, cell, policy):
     resolved = _effective(config, operation, choice, cell, policy, {}, {}, True)
     item = choice.selection()
@@ -88,28 +91,40 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--config", type=Path, help="Export this complete replacement configuration")
     source.add_argument("--packaged", action="store_true", help="Use the packaged configuration, ignoring the environment")
-    parser.add_argument("--output-dir", type=Path, help="Write a revision-specific artifact (default: stdout)")
+    destination = parser.add_mutually_exclusive_group()
+    destination.add_argument("--output", type=Path, metavar="FILE", help="Write or refresh a JSON file (default: stdout)")
+    destination.add_argument("--output-dir", type=Path, help="Keep immutable catalogs in revision-specific subdirectories")
     args = parser.parse_args()
     snap = load_snapshot(ai_config._PACKAGED_CONFIG if args.packaged else args.config)
     catalog = export_catalog(snap)
     contents = json.dumps(catalog, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    if args.output_dir is None:
+    if args.output is None and args.output_dir is None:
         print(contents, end="")
         return
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    target = args.output_dir / f"api-catalog-v{catalog['schema_version']}-{catalog['package_version']}-{snap.source}-{snap.revision}.json"
+    if args.output is not None:
+        target = args.output
+        if target.suffix.lower() != ".json":
+            parser.error("--output must name a JSON file")
+        if snap.source != "packaged" and target.resolve() == ai_config._PACKAGED_CONFIG.with_name(_CATALOG_FILENAME):
+            parser.error("Use --packaged to refresh the packaged External API Catalog")
+    else:
+        revision_dir = f"v{catalog['schema_version']}-{catalog['package_version']}-{snap.source}-{snap.revision}"
+        target = args.output_dir / revision_dir / _CATALOG_FILENAME
+    target.parent.mkdir(parents=True, exist_ok=True)
     data = contents.encode("utf-8")
     temp = NamedTemporaryFile(dir=target.parent, delete=False)
     path = Path(temp.name)
     try:
         with temp:
             temp.write(data)
-        try:
-            # Publish the completed file atomically, including concurrent exports.
-            os.link(path, target)
-        except FileExistsError:
-            if target.read_bytes() != data:
-                parser.exit(1, "A different ExAPI Catalog already exists for this package and configuration revision.\n")
+        if args.output is not None:
+            os.replace(path, target)
+        else:
+            try:
+                os.link(path, target)
+            except FileExistsError:
+                if target.read_bytes() != data:
+                    parser.exit(1, "A different ExAPI Catalog already exists for this package and configuration revision.\n")
     finally:
         path.unlink(missing_ok=True)
     print(target)

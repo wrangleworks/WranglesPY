@@ -305,11 +305,14 @@ def test_complete_replacement_and_cli_revision_paths(replace, tmp_path, monkeypa
         target = Path(capsys.readouterr().out.strip())
         payload = json.loads(target.read_text(encoding="utf-8"))
         assert payload["schema_version"] == config["version"]
-        assert target.name.startswith(f"api-catalog-v{payload['schema_version']}-")
-        assert payload["configuration"]["revision"] in target.name
-        assert payload["configuration"]["source"] in target.name
+        assert target.name == "external_api_catalog.json"
+        assert target.parent.parent == output
+        assert target.parent.name == (
+            f"v{payload['schema_version']}-{version('wrangles')}-"
+            f"{payload['configuration']['source']}-{payload['configuration']['revision']}"
+        )
         assert (SEARCH in payload["callers"]["wranglespy"]["operations"]) == (args == ["--packaged"])
-    assert len(list(output.glob("*.json"))) == 2
+    assert len(list(output.glob("*/external_api_catalog.json"))) == 2
     target.write_text("prior artifact", encoding="utf-8")
     with pytest.raises(SystemExit) as collision:
         generate()
@@ -318,6 +321,31 @@ def test_complete_replacement_and_cli_revision_paths(replace, tmp_path, monkeypa
         wrangles.search.ai_mode("query")
     with pytest.raises(ValueError, match="No API selection"):
         api_config.resolve(DECISIONS, caller="wranglesxl")
+
+
+def test_cli_refreshes_packaged_catalog_and_keeps_replacements_separate(replace, tmp_path, monkeypatch, capsys):
+    registry = ai_config.config_path()
+    packaged = registry.with_name("external_api_catalog.json")
+    config = api_config.load_snapshot().config
+    del config["callers"]["wranglespy"]["operations"][SEARCH]
+    replace(config)
+    output = tmp_path / "review" / packaged.name
+
+    monkeypatch.setattr(sys, "argv", ["wrangles-api-catalog", "--output", str(output)])
+    generate()
+    assert json.loads(output.read_bytes())["configuration"]["source"] == "replacement"
+    monkeypatch.setattr(sys, "argv", ["wrangles-api-catalog", "--packaged", "--output", str(output)])
+    generate()
+    assert output.read_bytes() == packaged.read_bytes()
+    assert capsys.readouterr().out.splitlines() == [str(output), str(output)]
+
+    registry_copy = output.with_name(registry.name)
+    registry_copy.write_bytes(registry.read_bytes())
+    monkeypatch.setattr(ai_config, "_PACKAGED_CONFIG", registry_copy)
+    monkeypatch.setattr(sys, "argv", ["wrangles-api-catalog", "--output", str(output)])
+    with pytest.raises(SystemExit, match="2"):
+        generate()
+    assert packaged.read_bytes() == output.read_bytes()
 
 
 def test_snapshot_cannot_be_changed_through_returned_values():

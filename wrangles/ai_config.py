@@ -11,7 +11,7 @@ from pathlib import Path as _Path
 import yaml as _yaml
 
 
-_PACKAGED_CONFIG = _Path(__file__).with_name("ai_defaults.yml")
+_PACKAGED_CONFIG = _Path(__file__).resolve().parents[1] / "external_api_config" / "external_api_registry.yml"
 _CONFIG_ENV = "WRANGLES_AI_CONFIG"
 _STATUSES = {"active", "deprecated", "retired"}
 

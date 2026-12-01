@@ -3,7 +3,7 @@
 For a task-oriented introduction to defining attributes in Excel or directly
 in recipe YAML, see [`extract_ai_user_guide.md`](extract_ai_user_guide.md).
 
-The **External API Registry** (ExAPI Registry) in `wrangles/ai_defaults.yml` supplies the packaged defaults and base prompt. Set `WRANGLES_AI_CONFIG` to a complete v4 replacement to customize them. [AI model configuration](ai_configuration.md)
+The **External API Registry** (ExAPI Registry) supplies the packaged defaults and base prompt. Set `WRANGLES_AI_CONFIG` to a complete v4 replacement to customize them. [Registry YAML](../external_api_config/external_api_registry.yml) · [AI model configuration](ai_configuration.md)
 
 ## Runtime Defaults
 

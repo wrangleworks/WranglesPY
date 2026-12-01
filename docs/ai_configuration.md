@@ -1,6 +1,6 @@
 # AI Model Configuration
 
-The **External API Registry** (ExAPI Registry) in `wrangles/ai_defaults.yml` defines model settings and caller selections. The **External API Catalog** (ExAPI Catalog) publishes the available choices for each caller. To customize this package, copy the complete v4 YAML, set `WRANGLES_AI_CONFIG` to its path, and call `wrangles.ai_config.clear_cache()` after editing it. [ExAPI Registry and ExAPI Catalog guide](api_configuration.md)
+The **External API Registry** (ExAPI Registry) defines model settings and caller selections. The **External API Catalog** (ExAPI Catalog) publishes the available choices for each caller. To customize this package, copy the complete v4 YAML, set `WRANGLES_AI_CONFIG` to its path, and call `wrangles.ai_config.clear_cache()` after editing it. [Registry YAML](../external_api_config/external_api_registry.yml) · [Catalog JSON](../external_api_config/external_api_catalog.json) · [Configuration guide](api_configuration.md)
 
 ## Providers, Models, and Operations
 

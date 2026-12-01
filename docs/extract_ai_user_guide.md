@@ -6,7 +6,7 @@ directly in a recipe. Both routes compile to the same output contract.
 
 ## Model Defaults and Capabilities
 
-The External API Registry (ExAPI Registry) in `wrangles/ai_defaults.yml` supplies model defaults.
+The External API Registry (ExAPI Registry) supplies model defaults. [Registry YAML](../external_api_config/external_api_registry.yml)
 The `extract.ai` default role selects `gpt-6-luna`. Omit `model` in ordinary
 recipes to follow the configured default. Saved extraction model selection
 retains its existing precedence; saved model names are not automatically migrated.

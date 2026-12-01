@@ -1,7 +1,8 @@
 # Wrangles
 
 Full documentation available at [wrangles.io](https://wrangles.io/python).
-The **External API Registry** lives in [wrangles/ai_defaults.yml](wrangles/ai_defaults.yml). To open the **External API Catalog**, [generate the JSON from your checkout](docs/api_configuration.md#file-locations).
+
+The **External API Registry** contains the provider choices and defaults. The **External API Catalog** shows the choices available to each caller. Both files live in the top-level `external_api_config/` directory. [Registry YAML](external_api_config/external_api_registry.yml) · [Catalog JSON](external_api_config/external_api_catalog.json) · [Regeneration instructions](docs/api_configuration.md#file-locations)
 
 ## Local AI agents and Skills (optional)
 

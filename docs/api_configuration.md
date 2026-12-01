@@ -4,20 +4,26 @@ WranglesPY reads the **External API Registry** (ExAPI Registry) to select a prov
 
 ## File Locations
 
-| File | Where to find it |
-| --- | --- |
-| **ExAPI Registry (YAML)** | [wrangles/ai_defaults.yml](../wrangles/ai_defaults.yml) is the maintained source in Git and ships at the same path inside the Python package. At runtime, `WRANGLES_AI_CONFIG` can point to a complete replacement YAML file. |
-| **ExAPI Catalog (JSON)** | The [catalog compiler](../wrangles/api_config/catalog.py) generates the JSON on demand. The command below writes `.data/catalogs/api-catalog-v4-<package>-<source>-<revision>.json` in your checkout. Git ignores `.data/`, so this file appears after generation and is absent from the GitHub file tree. |
+Both files are tracked in the top-level [external_api_config/ directory](../external_api_config/) and ship together in the Python distribution.
 
-From the repository root with the project’s Python environment active, run the [generator](../schema/generate_api_catalog.py). It creates the output directory and prints the exact path to open.
+| File | How to use it |
+| --- | --- |
+| [external_api_registry.yml](../external_api_config/external_api_registry.yml) | Edit the packaged ExAPI Registry here. Set `WRANGLES_AI_CONFIG` to the path of a complete YAML replacement for a deployment. |
+| [external_api_catalog.json](../external_api_config/external_api_catalog.json) | Open the generated ExAPI Catalog to see the public choices and defaults for each caller. The JSON records the package version and the SHA-256 revision of the source YAML. |
+
+After changing the ExAPI Registry, compiler or package version, regenerate the ExAPI Catalog from the repository root with this checkout installed in your Python environment. Commit the generated change with its source change. CI regenerates the JSON and compares it byte for byte with the tracked file.
 
 ```shell
-python -m schema.generate_api_catalog --packaged --output-dir .data/catalogs
+python -m schema.generate_api_catalog --packaged --output external_api_config/external_api_catalog.json
 ```
 
-An installed wheel provides the same generator as `wrangles-api-catalog`. Use `--config team.yml` to export a specific replacement, or omit the source flag to use the runtime’s active ExAPI Registry. Omitting `--output-dir` prints the JSON. In Python, `wrangles.api_config.export_catalog(snapshot)` returns the same content.
+For a deployment with its own ExAPI Registry, export a separate immutable copy using the installed command. The command prints the path it wrote.
 
-The filename identifies the schema version, Python package version, source (`packaged` or `replacement`), and SHA-256 revision of the YAML bytes. The YAML `version` and JSON fields `schema_version` and `configuration.version` advance together. Deployment-matched DEV and PROD locations are tracked in [#1206](https://github.com/wrangleworks/WranglesPY/issues/1206).
+```shell
+wrangles-api-catalog --config team.yml --output-dir .data/catalogs
+```
+
+Each immutable export uses the filename `external_api_catalog.json` in a subdirectory named `v<schema>-<package>-<source>-<revision>`. Omit the source flag to use the runtime’s active ExAPI Registry, or omit the output option to print JSON. In Python, `wrangles.api_config.export_catalog(snapshot)` returns the same content. The YAML `version` and JSON fields `schema_version` and `configuration.version` advance together. DEV and PROD publication is tracked in the [delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206).
 
 ## Caller Selections
 
@@ -132,7 +138,7 @@ The XL saved-extraction editor offers supported `none` and `low` reasoning choic
 
 ## Distribution and Compatibility
 
-- Schema v4 is the sole accepted format. Use `wrangles.ai_config.load()` to inspect a copy of the active YAML. The packaged file is `wrangles/ai_defaults.yml` and `WRANGLES_AI_CONFIG` selects a complete replacement. Upgrade the owning service and regenerate its JSON together when the format changes.
+- Schema v4 is the sole accepted format. Use `wrangles.ai_config.load()` to inspect a copy of the active YAML. Upgrade the owning service and regenerate its ExAPI Catalog together when the format changes. [File locations and export commands](#file-locations)
 - Place shared selection and public projection under `wrangles/api_config/` as proposed in #1284, retain a generator entry point under `schema/`, and keep transports in `wrangles/clients/`. A native OpenRouter decisions call, an OpenAI Responses call and a SerpAPI search each retain their own wire contract.
 - Export packaged and complete replacement configurations independently. Record package version, schema version and configuration revision/source using public-safe identifiers. Filter values, descriptions, annotations, examples and references. Bundle allowed references so editors and other tools can read the ExAPI Catalog offline. Keep credentials, internal endpoints, prompts and unrestricted extra parameters out of public views.
 - Publish an immutable artifact for the effective build/configuration pair. A DEV or PROD pointer should move only after the matching runtime deployment succeeds. A failed publish retains the prior artifact. An editor must check that its ExAPI Catalog matches the deployed revision before presenting choices. A delayed publish must recheck the deployed revision. Rollback restores the matching pair.

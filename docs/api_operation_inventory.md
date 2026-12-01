@@ -2,9 +2,9 @@
 
 **Review snapshot · November 28, 2026.** This inventory traces Wrangles operations and GitHub tests to the code that sends each provider request and selects its credential. It covers AI inference, search, embeddings and translation.
 
-The **External API Registry** (ExAPI Registry) is the YAML we maintain. The packaged v4 ExAPI Registry defines **13** operations, including policies for lookup edits and Notes summaries. The **External API Catalog** (ExAPI Catalog) is the JSON generated from that ExAPI Registry. It lists available choices and defaults by caller, operation and action. The packaged ExAPI Catalog lists **`ai.decisions` (alias: `ai.answers`)**, **`search.ai_mode`**, and **`translate`** for the `PY` caller. This inventory also traces provider calls beyond those three operations. [ExAPI Registry operations][py-config] · [Caller selections][py-callers] · [ExAPI Catalog design](api_configuration.md)
+The **External API Registry** (ExAPI Registry) is the YAML we maintain. The packaged v4 ExAPI Registry defines **13** operations, including policies for lookup edits and Notes summaries. The **External API Catalog** (ExAPI Catalog) is the generated JSON that lists available choices and defaults by caller, operation and action. For `PY` it lists `ai.decisions` (alias: `ai.answers`), `embeddings`, `extract.ai`, `search.ai_mode` and `translate`. For `XL` it lists `embeddings` and `extract.ai`. [Registry YAML][py-config] · [Catalog JSON][py-callers] · [ExAPI Catalog design](api_configuration.md)
 
-An editor can read the ExAPI Catalog when it needs to display choices, for example when someone opens a saved wrangle for editing. At run time, these three operations resolve their selections directly from a ExAPI Registry snapshot. For `search.ai_mode`, WranglesPY passes the resolved settings to its SerpAPI client, which sends the search request. The run works independently of the generated JSON. [ExAPI Registry lookup][run-resolution] · [Search run][run-search] · [External request][serp-ai]
+An editor can read the ExAPI Catalog when someone opens a saved wrangle for editing. At run time, WranglesPY resolves its selections directly from an ExAPI Registry snapshot. For `search.ai_mode`, WranglesPY passes the resolved settings to its SerpAPI client, which sends the search request. [ExAPI Registry lookup][run-resolution] · [Search run][run-search] · [External request][serp-ai]
 
 Credential names below identify where an application, backend or job gets a key. A provider-issued public `key_id` can be declared on a fixed operation/action’s provider/API binding and exported as choice metadata. Two jobs can use the same variable name for different keys, or share one key across several operations. The deployed key IDs in this inventory still need billing verification. [OpenAI cost dimensions][costs]
 
@@ -33,7 +33,7 @@ The caller is the Wrangles product where an operation originates. Its choices an
 | `PY` | `wranglespy` | A direct WranglesPY call or a recipe launched directly from Python, including from a Python IDE. |
 | `Web` | `wranglesweb` | A wrangle or recipe started in WranglesWeb. |
 
-The v4 ExAPI Registry schema and generated ExAPI Catalog currently support only `PY`. The `XL` and `Web` IDs are defined for their planned integrations. Under the design, a recipe started in XL keeps `XL` when WranglesJS submits it and Lambda-Recipes runs it in Python. [Pilot caller schema][caller-schema] · [Caller propagation](api_configuration.md#resolution)
+The v4 ExAPI Registry and ExAPI Catalog support `PY` and `XL`. The `Web` ID is planned. The XL integration needs to carry `XL` through WranglesJS and Lambda-Recipes when someone runs a recipe in Excel. [Caller schema][caller-schema] · [Caller propagation](api_configuration.md#resolution)
 
 GitHub Actions identifies a test workload. WranglesJS is the JavaScript SDK used by XL and Web. Lambda-Recipes and hosted Rai are backends. For legacy requests, the plan proposes recording a missing origin separately from the Caller enum. [Caller plan][caller-plan] · [GitHub test workloads](#github-actions-test-operations)
 
@@ -168,7 +168,7 @@ The inspected Lookup-DIY serving jobs list a key but select only CORS preflight 
 - **Broader organization usage.** Product Research has a separate SerpAPI client and the PDF project passes document text from Google Document AI to OpenAI Chat Completions. Their source establishes provider use independently of the stock Wrangles operations above. Customer-specific classifiers, arbitrary recipe HTTP/connectors and provider billing collectors have their own destinations and credentials. Their traffic cannot be assigned to a stock operation from the provider name alone. [Product Research search][research-search] · [PDF extraction][pdf] · [Billing collector][costs]
 - **For the joint review.** Confirm deployment-specific public key IDs for lookup training and serving, Classify training and serving, heading suggestions, Notes, Rai and live CI, including the DeepL test fallback. Check which billed IDs are shared and whether CI-triggered backend calls can be distinguished. Record the environment and evidence for each confirmed ID. The inventory and the two backend retirement issues establish source paths and intent. A matching cost record can confirm the billed ID even when multiple operations use the same model.
 
-[py-config]: ../wrangles/ai_defaults.yml
+[py-config]: ../external_api_config/external_api_registry.yml
 [extract-model-fields]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/extract.py#L198-L205
 [extract-save]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/connectors/train.py#L180-L196
 [public-choice]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/api_config/resolver.py#L45-L59
@@ -176,7 +176,7 @@ The inspected Lookup-DIY serving jobs list a key but select only CORS preflight 
 [run-resolution]: ../wrangles/api_config/resolver.py
 [run-search]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/search/__init__.py#L52-L70
 [gemini-model-arg]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/wrangles/search/__init__.py#L119-L136
-[py-callers]: ../wrangles/ai_defaults.yml
+[py-callers]: ../external_api_config/external_api_catalog.json
 [caller-plan]: https://github.com/wrangleworks/WranglesPY/issues/1206
 [caller-schema]: ../wrangles/api_config/structure.py
 [costs]: https://github.com/wrangleworks/System-Recipes/blob/0011208a2563cd8eaf6c5e5da3989d6785bc6263/recipes/provider_usage_costs/docs/technical.md#L41-L54
