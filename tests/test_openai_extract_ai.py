@@ -2500,8 +2500,13 @@ def test_declared_provider_parameters_reach_the_request_and_public_choice(extrac
             {"allOf": [{"properties": {"verbosity": {"not": {"const": "high"}}}}]},
         ],
     }, ["medium"]),
-], ids=["forbidden", "intersected"])
-def test_model_allof_verbosity_matches_catalog_and_request(extraction_config, monkeypatch, schema, allowed):
+    ({"properties": {"reasoning": True}, "additionalProperties": False}, []),
+    ({
+        "properties": {"verbosity": {"enum": ["low", "medium", "high"]}},
+        "allOf": [{"properties": {"reasoning": True}, "additionalProperties": {"const": "medium"}}],
+    }, ["medium"]),
+], ids=["forbidden", "intersected", "closed", "additional-schema"])
+def test_model_verbosity_matches_catalog_and_request(extraction_config, monkeypatch, schema, allowed):
     from jsonschema import Draft202012Validator
 
     config, save = extraction_config

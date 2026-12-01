@@ -719,6 +719,20 @@ def test_model_schema_references_are_validated_locally_and_private_choices_stay_
     assert not any(name in json.dumps(choice) for name in ("private source", "$ref", "internalVerbosity"))
 
 
+def test_closed_model_schema_honors_named_and_pattern_properties(replace):
+    config = api_config.load_snapshot().config
+    model = config["providers"]["openai"]["models"]["gpt-6-sol"]
+    model["parameter_schema"] = {
+        "properties": {"reasoning": {"enum": ["none", "high"]}},
+        "patternProperties": {"^reason": {"not": {"const": "high"}}, "^verb": {"const": "low"}},
+        "additionalProperties": False,
+    }
+    replace(config)
+    assert ai_config.model_supported_values("gpt-6-sol") == {
+        "reasoning.effort": ["none"], "text.verbosity": ["low"], "task": [],
+    }
+
+
 def test_dated_selection_uses_its_only_compatible_protocol(replace):
     config = api_config.load_snapshot().config
     config["providers"]["openai"]["models"]["gpt-4o"]["apis"] = ["chat_completions"]

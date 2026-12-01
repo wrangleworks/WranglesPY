@@ -1,6 +1,7 @@
 """Offline Draft 2020-12 parameter validation and public schema projection."""
 
 from copy import deepcopy
+import re
 
 from jsonschema import Draft202012Validator, validators
 from jsonschema.exceptions import SchemaError, ValidationError
@@ -35,6 +36,21 @@ def _reference(schema, ref):
 
 
 MODEL_PARAMETERS = {"reasoning": "reasoning.effort", "verbosity": "text.verbosity", "task": "task"}
+
+
+def _property_schema(schema, name):
+    """Additional properties apply only when neither a name nor a pattern matches."""
+    if isinstance(schema, bool):
+        return schema
+    properties = schema.get("properties", {})
+    matching_rules = [
+        rule for pattern, rule in schema.get("patternProperties", {}).items() if re.search(pattern, name)
+    ]
+    if not matching_rules:
+        return properties.get(name, schema.get("additionalProperties", True))
+    if name in properties:
+        matching_rules.insert(0, properties[name])
+    return {"allOf": matching_rules}
 
 
 def _enum_candidates(node, root, seen):
@@ -72,10 +88,7 @@ def model_enums(entry):
     for parameter, path in MODEL_PARAMETERS.items():
         if path in values:
             raise ValueError(f"Declare {parameter} in the model parameter_schema.")
-        constraints = [
-            clause.get("properties", {}).get(parameter, True) if isinstance(clause, dict) else clause
-            for clause in clauses
-        ]
+        constraints = [_property_schema(clause, parameter) for clause in clauses]
         node = constraints[0] if len(constraints) == 1 else {"allOf": constraints}
         candidates = _enum_candidates(node, schema, set())
         if candidates is not None:
@@ -210,7 +223,7 @@ def public_schema(layers, public_names, public_defs):
             if schema is False or set(schema) - {"type", "properties", "required", "additionalProperties"} - _ANNOTATIONS:
                 parts = []
                 break
-            value = schema.get("properties", {}).get(name, schema.get("additionalProperties", True))
+            value = _property_schema(schema, name)
             part = _public_property(value, root, public_defs, set())
             if part is None:
                 parts = []
