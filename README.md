@@ -1,7 +1,7 @@
 # Wrangles
 
 Full documentation available at [wrangles.io](https://wrangles.io/python).
-For provider selection and configuration, see the [External API Registry and External API Catalog guide](docs/api_configuration.md).
+The **External API Registry** lives in [wrangles/ai_defaults.yml](wrangles/ai_defaults.yml). To open the **External API Catalog**, [generate the JSON from your checkout](docs/api_configuration.md#file-locations).
 
 ## Local AI agents and Skills (optional)
 

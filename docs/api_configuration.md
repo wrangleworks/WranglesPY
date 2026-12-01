@@ -1,6 +1,23 @@
 # External API Registry and External API Catalog
 
-The **External API Registry** (ExAPI Registry, YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (alias: `ai.answers`), `search.ai_mode`, `translate`, `extract.ai`, or `create.embeddings`. The provider API client sends the outbound request. The **External API Catalog** (ExAPI Catalog, JSON) is generated from the same ExAPI Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the ExAPI Registry alone. [Packaged ExAPI Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
+WranglesPY reads the **External API Registry** (ExAPI Registry) to select a provider and apply defaults. The provider API client sends the request. Editors can read the **External API Catalog** (ExAPI Catalog) to display the public choices before a run or while someone edits a definition. [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
+
+## File Locations
+
+| File | Where to find it |
+| --- | --- |
+| **ExAPI Registry (YAML)** | [wrangles/ai_defaults.yml](../wrangles/ai_defaults.yml) is the maintained source in Git and ships at the same path inside the Python package. At runtime, `WRANGLES_AI_CONFIG` can point to a complete replacement YAML file. |
+| **ExAPI Catalog (JSON)** | The [catalog compiler](../wrangles/api_config/catalog.py) generates the JSON on demand. The command below writes `.data/catalogs/api-catalog-v4-<package>-<source>-<revision>.json` in your checkout. Git ignores `.data/`, so this file appears after generation and is absent from the GitHub file tree. |
+
+From the repository root with the project’s Python environment active, run the [generator](../schema/generate_api_catalog.py). It creates the output directory and prints the exact path to open.
+
+```shell
+python -m schema.generate_api_catalog --packaged --output-dir .data/catalogs
+```
+
+An installed wheel provides the same generator as `wrangles-api-catalog`. Use `--config team.yml` to export a specific replacement, or omit the source flag to use the runtime’s active ExAPI Registry. Omitting `--output-dir` prints the JSON. In Python, `wrangles.api_config.export_catalog(snapshot)` returns the same content.
+
+The filename identifies the schema version, Python package version, source (`packaged` or `replacement`), and SHA-256 revision of the YAML bytes. The YAML `version` and JSON fields `schema_version` and `configuration.version` advance together. Deployment-matched DEV and PROD locations are tracked in [#1206](https://github.com/wrangleworks/WranglesPY/issues/1206).
 
 ## Caller Selections
 
@@ -31,16 +48,7 @@ For `extract.ai`, the call's explicit model wins over a saved model, followed by
 
 The packaged ExAPI Catalog has `wranglespy` run selections and `wranglesxl` run and edit selections for extraction. A trusted Python host can wrap a run in `with wrangles.api_config.caller_context("wranglesxl"):`. Recipe workers inherit that origin. The XL client, Core and Lambda still need to pass the origin across their service boundaries before XL can use this path. See [XL editor adoption](https://github.com/wrangleworks/WranglesXL/issues/1259).
 
-To generate the ExAPI Catalog, use `export_catalog(snapshot)` from `wrangles.api_config` or run the commands below from an installed package. Omitting the source option selects the active configuration. Omitting `--output-dir` writes JSON to standard output.
-
-```powershell
-wrangles-api-catalog --packaged --output-dir .data/catalogs
-wrangles-api-catalog --config team.yml --output-dir .data/catalogs
-```
-
-The ExAPI Registry and ExAPI Catalog share a schema version and advance together. The compiler writes that version to `schema_version` and the artifact filename, currently `api-catalog-v4-<package>-<source>-<revision>.json`. The source YAML `version` and the JSON fields `schema_version` and `configuration.version` always match.
-
-The artifact also identifies the Python package version, configuration source and SHA-256 revision of the YAML bytes. Packaged and replacement exports have distinct paths. Each action lists its default selection and eligible choices with their own resolved public defaults. The routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
+Each action in the ExAPI Catalog lists its default selection and eligible choices with their own resolved public defaults. A routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
 
 For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the ExAPI Catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and ExAPI Catalog tests](../tests/test_api_catalog.py)
 
