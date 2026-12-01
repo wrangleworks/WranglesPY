@@ -25,8 +25,8 @@ def _mask_parameters(params):
                 except _json.JSONDecodeError:
                     try:
                         targets = _ast.literal_eval(targets)
-                    except (ValueError, SyntaxError) as error:
-                        raise ValueError(f"{field} must contain category names or full paths") from error
+                    except (ValueError, SyntaxError):
+                        targets = [targets]
             else:
                 targets = [targets]
         if targets is None:
