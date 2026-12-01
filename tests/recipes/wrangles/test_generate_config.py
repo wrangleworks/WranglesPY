@@ -184,8 +184,8 @@ def test_generate_uses_declared_reasoning_and_verbosity_enums(
 ):
     config, install = generate_config
     model = ai_config.resolve("generate.ai")["model"]
-    config["providers"]["openai"]["models"][model]["supported_values"].update({
-        "reasoning.effort": ["none", "low"], "text.verbosity": ["low"],
+    config["providers"]["openai"]["models"][model]["parameter_schema"]["properties"].update({
+        "reasoning": {"enum": ["none", "low"]}, "verbosity": {"enum": ["low"]},
     })
     install()
     with caplog.at_level(logging.WARNING):

@@ -17,10 +17,10 @@ The **External API Registry** (ExAPI Registry) in `wrangles/ai_defaults.yml` sup
 - Response storage: enabled
 
 Recipes and Python calls can override these settings individually. Saved XL
-models and recipe outputs are compiled through the same definition compiler.
+models and recipe outputs use the same compiler. An explicit `model` overrides the saved model for one call. Omission selects the saved model first and the caller default next. `timeout` must be positive and finite.
 
 When `threads` is omitted, the call uses
-`operations.extract.ai.defaults.default_concurrency` from the ExAPI Registry.
+`operations.extract.ai.actions.run.defaults.default_concurrency` from the ExAPI Registry.
 An explicit `threads` value can raise or lower concurrency for that call.
 
 Each retry receives the full configured timeout. Queued rows and retry delays
@@ -30,7 +30,7 @@ waves; WranglesXL batches must still fit within XL's approximately 20-second
 request window. See [`extract_ai/README.md`](extract_ai/README.md) for timing
 and batch-size guidance.
 
-## Response storage and OpenAI logs
+## Response Storage and OpenAI Logs
 
 The packaged default is `store: true`. Responses API requests retain their
 inputs and outputs at OpenAI for later inspection in the project's **Logs >
@@ -54,9 +54,7 @@ wrangles:
 
 Direct Python calls can likewise pass `store=False`. A per-call value overrides
 the configuration. A replacement `WRANGLES_AI_CONFIG` file should set
-`operations.extract.ai.defaults.store` explicitly (`extract_ai.store` in version
-1); if it omits that key, the runtime's fallback
-is `true`.
+`operations.extract.ai.actions.run.defaults.store` explicitly. Its runtime fallback is `true`.
 
 Response storage is separate from the local result cache. Cache hits do not
 send another OpenAI request or create another stored response. Changing

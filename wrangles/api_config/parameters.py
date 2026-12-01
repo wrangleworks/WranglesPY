@@ -34,6 +34,53 @@ def _reference(schema, ref):
     return node
 
 
+MODEL_PARAMETERS = {"reasoning": "reasoning.effort", "verbosity": "text.verbosity", "task": "task"}
+
+
+def _enum_candidates(node, root, seen):
+    """Find a finite domain. The JSON Schema validator intersects its constraints."""
+    if node is False:
+        return []
+    if node is True:
+        return None
+    if "enum" in node:
+        return node["enum"]
+    if "const" in node:
+        return [node["const"]]
+    if "$ref" in node and node["$ref"] not in seen:
+        ref = node["$ref"]
+        values = _enum_candidates(_reference(root, ref), root, seen | {ref})
+        if values is not None:
+            return values
+    for clause in node.get("allOf", []):
+        values = _enum_candidates(clause, root, seen)
+        if values is not None:
+            return values
+    for keyword in ("anyOf", "oneOf"):
+        if keyword in node:
+            branches = [_enum_candidates(clause, root, seen) for clause in node[keyword]]
+            if all(values is not None for values in branches):
+                return [value for values in branches for value in values]
+    return None
+
+
+def model_enums(entry):
+    """Provide the declared model choices used by the inference and embedding adapters."""
+    values = dict(entry.get("supported_values", {}))
+    schema = entry.get("parameter_schema", {})
+    for parameter, path in MODEL_PARAMETERS.items():
+        if path in values:
+            raise ValueError(f"Declare {parameter} in the model parameter_schema.")
+        node = schema.get("properties", {}).get(parameter, True)
+        candidates = _enum_candidates(node, schema, set())
+        if candidates is not None:
+            if any(not isinstance(item, str) or not item.strip() for item in candidates):
+                raise ValueError(f"Model parameter {parameter} must declare non-empty string choices.")
+            validator = Draft202012Validator(schema, registry=Registry()).evolve(schema=node)
+            values[path] = [item for item in dict.fromkeys(candidates) if validator.is_valid(item)]
+    return values
+
+
 def check_schema(schema):
     try:
         Draft202012Validator.check_schema(schema)

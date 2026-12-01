@@ -7,8 +7,11 @@ CURRENT_SCHEMA_VERSION = 4
 
 _NAME = {"type": "string", "minLength": 1, "pattern": r"^\S+$"}
 _NAMES = {"type": "array", "uniqueItems": True, "items": _NAME}
+_EXTRACTION_APIS = {("openai", "responses"), ("openai", "chat_completions")}
 
 INTERFACES = {
+    "extract.ai": {"run": _EXTRACTION_APIS, "edit": _EXTRACTION_APIS},
+    "embeddings": {"run": {("openai", "embeddings"), ("jina", "embeddings")}},
     "ai.decisions": {"run": {("typesafe", "systemone"), ("openrouter", "decisions")}},
     "search.ai_mode": {"run": {("serpapi", "google_ai_mode")}},
     "translate": {"run": {("deepl", "translate")}},
@@ -43,7 +46,7 @@ _CREDENTIAL_SOURCES = {
 
 
 def _registry_schema():
-    binding = _object({**_ROUTE["properties"], "key_id": _KEY_ID,
+    binding = _object({**_ROUTE["properties"], "key_id": _KEY_ID, "models": {**_NAMES, "minItems": 1},
                        "credential_sources": _CREDENTIAL_SOURCES}, ("provider", "api", "credential_sources"))
     model_operation = _object({
         "provider": _NAME, "protocol": _NAME, "requires_model": {"type": "boolean"},
@@ -76,7 +79,8 @@ def _registry_schema():
         "providers": _mapping(_object({"apis": _mapping(api), "models": _mapping(model),
                                        "documentation": _mapping(_NAME)})),
         "operations": operations(policy, extras=model_operation),
-        "callers": _object({"wranglespy": _object({"operations": operations(cell)}, ("operations",))}),
+        "callers": _object(dict.fromkeys(("wranglespy", "wranglesxl"),
+                           _object({"operations": operations(cell)}, ("operations",)))),
     }, ("version", "providers", "operations", "callers"))
 
 

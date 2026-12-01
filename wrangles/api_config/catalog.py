@@ -9,11 +9,11 @@ from tempfile import NamedTemporaryFile
 
 from .. import ai_config
 from .parameters import public_schema
-from .resolver import _effective, _members, _default, choices, load_snapshot
+from .resolver import EMBEDDINGS, EXTRACT, _effective, _members, _default, choices, load_snapshot
 
 
-def _public_choice(config, choice, cell, policy):
-    resolved = _effective(config, choice, cell, policy, {}, {}, True)
+def _public_choice(config, operation, choice, cell, policy):
+    resolved = _effective(config, operation, choice, cell, policy, {}, {}, True)
     item = choice.selection()
     for binding in policy["compatible_apis"]:
         if (binding["provider"], binding["api"]) == (choice.transport, choice.api):
@@ -28,14 +28,33 @@ def _public_choice(config, choice, cell, policy):
     if "enabled" in resolved.defaults.get("cache", {}):
         item["defaults"]["cache"] = {"enabled": resolved.defaults["cache"]["enabled"]}
     api = resolved.api_config
+    public_fields = {}
     if resolved.schemas:
         public_defs = {"#/$defs/" + name for name in api.get("public_definitions", [])}
-        schema = public_schema(resolved.schemas, api.get("public_parameters", []), public_defs)
+        names = api.get("public_parameters", [])
+        if operation == EXTRACT:
+            names = [name for name in names if name in ("reasoning", "verbosity")]
+        elif operation == EMBEDDINGS:
+            names = [name for name in names if name == "task"]
+        schema = public_schema(resolved.schemas, names, public_defs)
         item["parameter_schema"] = schema
+        public_fields = schema["properties"]
         values = {key: value for key, value in resolved.parameters.items()
                   if key in schema["properties"] and type(value) in (str, bool, int, float)}
-        if values:
+        if values and operation not in (EXTRACT, EMBEDDINGS):
             item["defaults"]["parameters"] = values
+    if operation == EXTRACT:
+        item["defaults"]["strict"] = resolved.defaults["strict"]
+        if choice.api == "responses":
+            item["defaults"]["store"] = resolved.defaults["store"]
+        if "reasoning" in public_fields:
+            item["defaults"]["reasoning"] = {"effort": resolved.defaults["reasoning"]["effort"]}
+        verbosity = resolved.defaults.get("text", {}).get("verbosity")
+        if ("verbosity" in public_fields and verbosity is not None
+                and ai_config._supports_verbosity(choice.model, resolved.supported_values, verbosity)):
+            item["defaults"]["text"] = {"verbosity": verbosity}
+    if operation == EMBEDDINGS and "task" in public_fields and "task" in resolved.defaults:
+        item["defaults"]["task"] = resolved.defaults["task"]
     return item
 
 
@@ -55,7 +74,7 @@ def export_catalog(snapshot=None):
             for action in definition["actions"]:
                 cell, policy = _members(config, operation, name, action)
                 options = choices(config, operation, policy, action)
-                entry = {"choices": [_public_choice(config, option, cell, policy) for option in options
+                entry = {"choices": [_public_choice(config, operation, option, cell, policy) for option in options
                                      if option.status != "retired"]}
                 entry["default_selection"] = _default(options, cell["default_selection"]).selection()
                 actions[action] = entry

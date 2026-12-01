@@ -1,13 +1,15 @@
 """Resolve a caller's selection against one validated file snapshot."""
 
 from copy import deepcopy
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .. import ai_config
-from .parameters import BINDING_METADATA, RESERVED, check_schema, validate_parameters
+from .parameters import BINDING_METADATA, RESERVED, check_schema, model_enums, validate_parameters
 from .structure import INTERFACES, validate_structure
 
 
@@ -16,8 +18,13 @@ class _Default(Enum):
 
 
 INHERIT = _Default.INHERIT
+_CALLER = ContextVar("wrangles_api_caller", default="wranglespy")
 ACTION = "run"
 DECISIONS = "ai.decisions"
+EXTRACT = "extract.ai"
+EMBEDDINGS = "embeddings"
+EXTRACTION_CONTROLS = {"strict", "store", "default_concurrency", "request_timeout_seconds", "retries",
+                       "cache", "reasoning", "text"}
 SEARCH = "search.ai_mode"
 TRANSLATE = "translate"
 TRANSLATE_PARAMETERS = {"source_language", "target_language"}
@@ -73,6 +80,7 @@ class Resolution:
     provenance: dict
     schemas: list
     api_config: dict
+    supported_values: dict
 
 
 def load_snapshot(path=None):
@@ -80,6 +88,16 @@ def load_snapshot(path=None):
     config, digest = ai_config._read_config(str(path))
     packaged = path == ai_config._PACKAGED_CONFIG.resolve()
     return Snapshot(config, "packaged" if packaged else "replacement", digest)
+
+
+@contextmanager
+def caller_context(caller):
+    """Carry the originating application's selection through a hosted Python run."""
+    token = _CALLER.set(ai_config._string(caller, "caller"))
+    try:
+        yield
+    finally:
+        _CALLER.reset(token)
 
 
 def _members(config, operation, caller, action):
@@ -114,15 +132,25 @@ def choices(config, operation, policy, action=ACTION):
         if api not in config["providers"].get(transport, {}).get("apis", {}):
             raise ValueError(f"Missing API interface {transport}/{api}.")
         if operation in (SEARCH, TRANSLATE):
+            if "models" in reference:
+                raise ValueError(f"{operation} does not select a model.")
             result.append(Choice(transport, api, transport))
             continue
+        eligible = set(reference.get("models", ()))
+        route_choices = []
         for owner, provider in config["providers"].items():
-            for model, entry in provider.get("models", {}).items():
+            for model in provider.get("models", {}):
+                if eligible and model not in eligible:
+                    continue
+                entry = ai_config._model_entry(config, owner, model)
                 route = entry.get("routed_via", {})
                 if (route.get("provider"), route.get("api")) == (transport, api):
-                    result.append(Choice(owner, api, transport, model, route["request_model"], entry["status"]))
+                    route_choices.append(Choice(owner, api, transport, model, route["request_model"], entry["status"]))
                 if owner == transport and api in entry.get("apis", []):
-                    result.append(Choice(owner, api, owner, model, model, entry["status"]))
+                    route_choices.append(Choice(owner, api, owner, model, model, entry["status"]))
+        if eligible.difference(c.model for c in route_choices):
+            raise ValueError(f"Unknown model in binding for {operation}/{action}: {transport}/{api}.")
+        result.extend(route_choices)
     return result
 
 
@@ -135,7 +163,29 @@ def _default(options, selection):
     return matches[0]
 
 
-def _select(options, selection, operation, provider, model, api):
+def _wire_model(config, operation, bindings, candidates, default, provider, model):
+    """Resolve a dated or unlisted wire ID on an available model-based route."""
+    if operation not in (DECISIONS, EXTRACT, EMBEDDINGS) or not candidates:
+        raise ValueError(f"Unsupported model for {operation}.")
+    transports = {choice.transport for choice in candidates}
+    transport = provider or (default.transport if default.transport in transports else candidates[0].transport)
+    if transport not in transports:
+        raise ValueError(f"Unsupported model for {operation}.")
+    entry = ai_config._model_entry(config, transport, model)
+    if operation in (EXTRACT, EMBEDDINGS) and not entry:
+        if any(ai_config._model_entry(config, owner, model) for owner in config["providers"] if owner != transport):
+            raise ValueError(f"The selected model is incompatible with this provider/API for {operation}.")
+    allowed_apis = {b["api"] for b in bindings if b["provider"] == transport and "models" not in b}
+    if "apis" in entry:
+        allowed_apis.intersection_update(entry["apis"])
+    routes = [c for c in candidates if c.transport == transport and c.api in allowed_apis]
+    if not routes:
+        raise ValueError(f"The selected model is incompatible with this provider/API for {operation}.")
+    route = next((c for c in routes if c.api == default.api), routes[0])
+    return Choice(transport, route.api, transport, model, model, entry.get("status"))
+
+
+def _select(config, options, selection, operation, provider, model, api, bindings):
     default = _default(options, selection)
     if provider is not None:
         provider = ai_config._string(provider, "provider").strip().lower()
@@ -155,13 +205,17 @@ def _select(options, selection, operation, provider, model, api):
         else:
             if any(model in (c.model, c.request_model) for c in options):
                 raise ValueError(f"The selected model is incompatible with this provider/API for {operation}.")
-            # An explicit wire model can use the selected Decisions transport.
-            base = default if default in candidates else next(iter(candidates), None)
-            if operation != DECISIONS or base is None or provider not in (None, base.transport):
-                raise ValueError(f"Unsupported model for {operation}.")
-            return Choice(base.transport, base.api, base.transport, model, model)
+            return _wire_model(config, operation, bindings, candidates, default, provider, model)
     if default in candidates:
         return default
+    if operation == EMBEDDINGS and model is None:
+        raise ValueError(f"No default model for {provider!r} is configured for this caller; specify model explicitly.")
+    if operation == EXTRACT:
+        # Changing just the protocol keeps the caller's model. Changing just
+        # the model keeps its preferred protocol whenever that binding exists.
+        preferred = [c for c in candidates if c.api == default.api or (model is None and c.model == default.model)]
+        if len(preferred) == 1:
+            return preferred[0]
     if len(candidates) != 1:
         raise ValueError(f"No unique {operation} choice for this provider/API; specify model explicitly.")
     return candidates[0]
@@ -179,13 +233,39 @@ def _apply(result, values, provenance, source, prefix=""):
         provenance[path] = source
 
 
-def _effective(config, choice, cell, policy, overrides, parameters, partial):
+def _model_parameter_defaults(operation, parameters):
+    """Translate provider-facing scalar tuning to the adapters' named settings."""
+    if operation not in (EXTRACT, EMBEDDINGS) or not parameters:
+        return {}
+    values = dict(ai_config._object(parameters, "parameters"))
+    if operation == EXTRACT:
+        if isinstance(values.get("reasoning"), str):
+            values["reasoning"] = {"effort": values["reasoning"]}
+        if "verbosity" in values:
+            values["text"] = {**values.get("text", {}), "verbosity": values.pop("verbosity")}
+    return values
+
+
+def _effective(config, operation, choice, cell, policy, overrides, parameters, partial, saved=None):
     provider = config["providers"][choice.transport]
     api = provider["apis"][choice.api]
-    model = config["providers"].get(choice.provider, {}).get("models", {}).get(choice.model, {})
+    model = ai_config._model_entry(config, choice.provider, choice.model) if choice.model else {}
     settings, provenance, schemas = {}, {}, []
+    supported = model_enums(model)
+    if operation == EXTRACT:
+        # These are the extraction adapter's existing defaults for omitted settings.
+        fallback = {"reasoning": {"effort": "none"}, "strict": True, "store": True,
+                    "default_concurrency": 32, "request_timeout_seconds": 12, "retries": 1,
+                    "cache": {"enabled": True}}
+        if choice.api == "responses" and ai_config._supports_verbosity(choice.model, supported, "low"):
+            fallback["text"] = {"verbosity": "low"}
+        _apply(settings, fallback, provenance, "runtime")
     for source, layer in (("api", api), ("model", model), ("operation", policy), ("caller", cell)):
         values = layer.get("defaults", {})
+        if source == "model":
+            values = ai_config._merge(values, model.get("protocol_defaults", {}).get(choice.api, {}))
+        if "parameters" in values and operation in (EXTRACT, EMBEDDINGS):
+            values = ai_config._merge(_model_parameter_defaults(operation, values["parameters"]), values)
         if choice.transport == "serpapi" and "parameters" in values:
             from ..search._ai_mode import request_parameters
             values = {**values, "parameters": request_parameters(
@@ -193,6 +273,9 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial):
         _apply(settings, values, provenance, source)
         if "parameter_schema" in layer:
             schemas.append(layer["parameter_schema"])
+    if saved and "reasoning" in saved:
+        _apply(settings, {"reasoning": saved["reasoning"]}, provenance, "saved")
+    _apply(settings, _model_parameter_defaults(operation, parameters), provenance, "explicit")
     _apply(settings, overrides, provenance, "explicit")
     params = ai_config._object(settings.pop("parameters", {}), "defaults.parameters")
     parameters = ai_config._object(parameters, "parameters")
@@ -219,6 +302,12 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial):
     for schema in schemas:
         validate_parameters(schema, params, partial=partial)
     ai_config._validate_settings(settings, "resolved defaults")
+    if operation == EXTRACT:
+        ai_config._string(settings["reasoning"]["effort"], "reasoning.effort")
+        if "verbosity" in settings.get("text", {}):
+            ai_config._string(settings["text"]["verbosity"], "text.verbosity")
+    if operation == EMBEDDINGS and "task" in settings:
+        ai_config._string(settings["task"], "task")
     if settings.get("cache", {}).get("ttl_seconds") == 0:
         raise ValueError("cache_ttl must be a positive number of seconds.")
     if "decimals" in settings and (type(settings["decimals"]) is not int or settings["decimals"] < 0):
@@ -231,22 +320,36 @@ def _effective(config, choice, cell, policy, overrides, parameters, partial):
         provenance[f"fixed_query.{key}"] = "operation" if key in policy.get("fixed_query", {}) else "api"
     if choice.request_model:
         provenance["request_model"] = "routed_via" if choice.provider != choice.transport else "model"
-    return Resolution(choice, api["endpoint"], fixed, settings, params, provenance, deepcopy(schemas), deepcopy(api))
+    return Resolution(choice, api["endpoint"], fixed, settings, params, provenance, deepcopy(schemas),
+                      deepcopy(api), deepcopy(supported))
 
 
-def resolve(operation, *, caller="wranglespy", action=ACTION, provider=None, api=None,
-            model=None, overrides=None, parameters=None, snapshot=None):
+def resolve(operation, *, caller=None, action=ACTION, provider=None, api=None,
+            model=None, overrides=None, parameters=None, snapshot=None, saved=None):
     """Resolve one invocation. Provider parameters and Wrangles controls stay separate."""
     operation = DECISIONS if operation == "ai.answers" else operation
     snap = snapshot if snapshot is not None else load_snapshot()
     config = snap._config
+    if caller is None:
+        caller = _CALLER.get()
     cell, policy = _members(config, operation, caller, action)
-    if set(overrides or {}).difference(CONTROLS.get(operation, ())):
+    controls = EXTRACTION_CONTROLS if operation == EXTRACT else CONTROLS.get(operation, ())
+    if set(overrides or {}).difference(controls):
         raise ValueError(f"Unsupported Wrangles override for {operation}.")
+    saved = ai_config._object(saved if saved is not None else {}, "saved")
+    if saved and (operation != EXTRACT or saved.keys() - {"model", "reasoning"}):
+        raise ValueError("Saved extraction settings accept model and reasoning only.")
     options = choices(config, operation, policy, action)
-    choice = _select(options, cell["default_selection"], operation, provider, model, api)
-    resolved = _effective(config, choice, cell, policy, overrides or {}, parameters or {}, False)
-    resolved.provenance["selection"] = "explicit" if any(x is not None for x in (provider, api, model)) else "caller"
+    selected_model = model if model is not None else saved.get("model")
+    choice = _select(config, options, cell["default_selection"], operation, provider, selected_model, api,
+                     policy["compatible_apis"])
+    if choice.status == "retired" and operation in (EXTRACT, EMBEDDINGS):
+        raise ValueError(f"Model {choice.model!r} is retired.")
+    resolved = _effective(config, operation, choice, cell, policy, overrides or {}, parameters or {}, False, saved)
+    model_source = "explicit" if model is not None else "saved" if selected_model is not None else "caller"
+    if choice.model is not None:
+        resolved.provenance["model"] = model_source
+    resolved.provenance["selection"] = "explicit" if provider is not None or api is not None else model_source
     return resolved
 
 
@@ -317,7 +420,7 @@ def validate_config(config):
                 if operation == TRANSLATE and policy.get("fixed_query"):
                     raise ValueError("Translate does not accept fixed query fields.")
                 for choice in options:
-                    resolution = _effective(config, choice, cell, policy, {}, {}, True)
+                    resolution = _effective(config, operation, choice, cell, policy, {}, {}, True)
                     if operation not in CONTROLS:
                         continue
                     required = CONTROLS[operation]

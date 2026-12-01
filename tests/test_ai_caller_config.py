@@ -53,7 +53,7 @@ def configured_ai(monkeypatch, tmp_path):
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
     ai_config.clear_cache()
     config = ai_config.load()
-    config["operations"]["embeddings"]["defaults"].update({
+    config["operations"]["embeddings"]["actions"]["run"]["defaults"].update({
         "default_concurrency": 1,
         "request_timeout_seconds": 7.25,
         "retries": 2,
@@ -304,10 +304,10 @@ def test_embeddings_model_dimensions_default_and_explicit_override(configured_ai
 def test_embeddings_selects_configured_jina_model_and_task(configured_ai, embedding_transport):
     config, save = configured_ai
     config["providers"]["jina"]["models"]["configured-jina-model"] = {
-        "status": "active", "default_for": ["embeddings"],
+        "status": "active", "apis": ["embeddings"],
         "defaults": {"task": "retrieval.passage", "dimensions": 3},
-        "supported_values": {},
     }
+    config["callers"]["wranglespy"]["operations"]["embeddings"]["actions"]["run"]["default_selection"].update(provider="jina", model="configured-jina-model")
     save()
     result = openai.embeddings("hello", "fake-key", provider="jina")
     assert result.shape == (3,)
@@ -352,7 +352,7 @@ def test_embeddings_uses_task_enum_from_override_catalog(configured_ai, embeddin
     config, save = configured_ai
     model = config["providers"]["jina"]["models"]["jina-embeddings-v5-omni-small"]
     model["defaults"]["task"] = "custom-default"
-    model["supported_values"]["task"] = ["custom-default", "custom-query"]
+    model["parameter_schema"]["properties"]["task"]["enum"] = ["custom-default", "custom-query"]
     save()
     options = {"provider": "jina", "model": "jina-embeddings-v5-omni-small"}
     openai.embeddings("hello", "fake-key", **options)
@@ -422,12 +422,14 @@ def test_embeddings_explicit_zero_retries_remains_zero(configured_ai, monkeypatc
     assert len(calls) == 1
 
 
-def test_embeddings_reads_changed_model_role_at_call_time(configured_ai, embedding_transport):
+def test_embeddings_reads_changed_caller_selection_at_call_time(configured_ai, embedding_transport):
     config, save = configured_ai
     original = ai_config.resolve("embeddings")["model"]
     openai.embeddings("hello", "fake-key")
     models = config["providers"]["openai"]["models"]
-    models["replacement-embedding-model"] = models.pop(original)
+    models["replacement-embedding-model"] = {**models[original], "default_for": []}
+    for caller in config["callers"].values():
+        caller["operations"]["embeddings"]["actions"]["run"]["default_selection"]["model"] = "replacement-embedding-model"
     save()
     openai.embeddings("hello", "fake-key")
     assert [call["json"]["model"] for call in embedding_transport] == [original, "replacement-embedding-model"]

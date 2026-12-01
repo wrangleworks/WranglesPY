@@ -6,8 +6,12 @@ providers:
     apis:
       responses:
         endpoint: https://api.openai.com/v1/responses
+        public_parameters: [reasoning, verbosity]
+        parameter_schema: {type: object, properties: {reasoning: true, verbosity: true}}
       chat_completions:
         endpoint: https://api.openai.com/v1/chat/completions
+        public_parameters: [reasoning, verbosity]
+        parameter_schema: {type: object, properties: {reasoning: true, verbosity: true}}
       embeddings:
         endpoint: https://api.openai.com/v1/embeddings
     documentation:
@@ -16,20 +20,23 @@ providers:
     models:
       gpt-6-luna:
         status: active
-        apis: [responses]
+        apis: [responses, chat_completions]
         applications: [data_extraction, description_writing]
-        default_for: [global, test, extract.ai, generate.ai]
+        default_for: [global, test, generate.ai]
         defaults:
           reasoning:
             effort: none
           text:
             verbosity: low
-        supported_values:
-          reasoning.effort: [none, low, medium, high, xhigh, max]
-          text.verbosity: [low, medium, high]
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: {type: string, enum: [none, low, medium, high, xhigh, max]}
+            verbosity: {type: string, enum: [low, medium, high]}
 
       gpt-6-sol:
         status: active
+        apis: [responses, chat_completions]
         applications: [reasoning, agents]
         default_for: []
         defaults:
@@ -37,23 +44,32 @@ providers:
             effort: none
           text:
             verbosity: low
-        supported_values:
-          reasoning.effort: [none, low, medium, high, xhigh, max]
-          text.verbosity: [low, medium, high]
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: {type: string, enum: [none, low, medium, high, xhigh, max]}
+            verbosity: {type: string, enum: [low, medium, high]}
 
       text-embedding-3-small:
         applications: [embeddings]
         status: active
         apis: [embeddings]
-        default_for: [embeddings]
+        default_for: []
       text-embedding-3-large:
+        apis: [embeddings]
         applications: [embeddings]
         status: active
         default_for: []
 
       # Older OpenAI models; status records each model's lifecycle.
       gpt-5.4-mini:
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: {type: string}
+            verbosity: {type: string, enum: [low, medium, high]}
         status: deprecated
+        apis: [responses, chat_completions]
         default_for: []
         defaults:
           reasoning:
@@ -62,22 +78,28 @@ providers:
             verbosity: low
       gpt-4o:
         status: deprecated
+        apis: [responses, chat_completions]
         default_for: []
         protocol_defaults:
           chat_completions:
             temperature: 0.2
-        supported_values:
-          reasoning.effort: []
-          text.verbosity: []
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: false
+            verbosity: false
       gpt-4o-mini:
         status: active
+        apis: [responses, chat_completions]
         default_for: []
         protocol_defaults:
           chat_completions:
             temperature: 0.2
-        supported_values:
-          reasoning.effort: []
-          text.verbosity: []
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: false
+            verbosity: false
 
   google:
     apis:
@@ -123,19 +145,24 @@ providers:
     apis:
       embeddings:
         endpoint: https://api.jina.ai/v1/embeddings
+        public_parameters: [task]
+        parameter_schema: {type: object, properties: {task: true}}
     documentation:
       model_cards: https://jina.ai/models
     # Existing Jina callers supply their model explicitly.
     models:
       jina-embeddings-v5-omni-small:
+        apis: [embeddings]
         status: active
         applications: [embeddings]
         default_for: []
         defaults:
           # Jina's default for general similarity; retrieval callers override it.
           task: text-matching
-        supported_values:
-          task: [retrieval.query, retrieval.passage, text-matching, clustering, classification]
+        parameter_schema:
+          type: object
+          properties:
+            task: {type: string, enum: [retrieval.query, retrieval.passage, text-matching, clustering, classification]}
 
   typesafe:
     apis:
@@ -305,6 +332,7 @@ operations:
         compatible_apis:
           - provider: openai
             api: embeddings
+            models: [text-embedding-3-small]
             credential_sources: {service: aws_secrets_manager}
   notes:
     actions:
@@ -312,33 +340,41 @@ operations:
         compatible_apis:
           - provider: openai
             api: responses
+            models: [gpt-6-luna]
             credential_sources: {service: aws_secrets_manager}
   extract.ai:
-    provider: openai
-    protocol: responses
-    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
-    defaults:
-      default_concurrency: 32
-      request_timeout_seconds: 12
-      retries: 1
-      strict: true
-      store: true # enables logging at openai
-      cache:
-        enabled: true
-        ttl_seconds: 3600
-        max_entries: 512
-        max_value_bytes: 65536
-        single_flight: true
-        log_every: 100
-      prompt:
-        version: 2
-        instructions: |-
-          You are an expert data extraction assistant.
-          Extract and standardize only the requested fields from the provided data.
-          Use only the provided DATA. Do not invent missing values.
-          Return null when the data does not explicitly support a requested field.
-          For literal extracted strings, preserve concise source text and units unless the field asks for conversion.
-          Return data that satisfies the supplied JSON schema exactly.
+    actions:
+      run: &extraction
+        compatible_apis:
+          - provider: openai
+            api: responses
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+          - provider: openai
+            api: chat_completions
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        defaults:
+          default_concurrency: 32
+          request_timeout_seconds: 12
+          retries: 1
+          strict: true
+          store: true # enables logging at openai
+          cache:
+            enabled: true
+            ttl_seconds: 3600
+            max_entries: 512
+            max_value_bytes: 65536
+            single_flight: true
+            log_every: 100
+          prompt:
+            version: 2
+            instructions: |-
+              You are an expert data extraction assistant.
+              Extract and standardize only the requested fields from the provided data.
+              Use only the provided DATA. Do not invent missing values.
+              Return null when the data does not explicitly support a requested field.
+              For literal extracted strings, preserve concise source text and units unless the field asks for conversion.
+              Return data that satisfies the supplied JSON schema exactly.
+      edit: *extraction
   generate.ai:
     provider: openai
     protocol: responses
@@ -350,15 +386,21 @@ operations:
       strict: true
       recipe_strict: false
   embeddings:
-    provider: openai
-    protocol: embeddings
-    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
-    defaults:
-      default_concurrency: 10
-      request_timeout_seconds: 30
-      retries: 1
-      batch_size: 100
-      precision: float32
+    actions:
+      run:
+        compatible_apis:
+          - provider: openai
+            api: embeddings
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+          - provider: jina
+            api: embeddings
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        defaults:
+          default_concurrency: 10
+          request_timeout_seconds: 30
+          retries: 1
+          batch_size: 100
+          precision: float32
   search.retrieve_link_content:
     provider: google
     protocol: generate_content
@@ -392,3 +434,23 @@ callers:
         actions:
           run:
             default_selection: {provider: deepl, api: translate}
+      extract.ai:
+        actions:
+          run:
+            default_selection: {provider: openai, api: responses, model: gpt-6-luna}
+      embeddings:
+        actions:
+          run:
+            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
+  wranglesxl:
+    operations:
+      extract.ai:
+        actions:
+          run:
+            default_selection: {provider: openai, api: responses, model: gpt-6-luna}
+          edit:
+            default_selection: {provider: openai, api: responses, model: gpt-6-luna}
+      embeddings:
+        actions:
+          run:
+            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}

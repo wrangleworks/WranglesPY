@@ -28,7 +28,7 @@ def test_packaged_operation_defaults_and_model_lifecycle():
     assert config["version"] == 4
     luna = config["providers"]["openai"]["models"]["gpt-6-luna"]
     assert luna["status"] == "active"
-    assert luna["supported_values"]["reasoning.effort"] == ["none", "low", "medium", "high", "xhigh", "max"]
+    assert luna["parameter_schema"]["properties"]["reasoning"]["enum"] == ["none", "low", "medium", "high", "xhigh", "max"]
     extraction = ai_config.resolve("extract.ai")
     generation = ai_config.resolve("generate.ai")
     assert extraction["model"] == generation["model"] == "gpt-6-luna"
@@ -268,7 +268,7 @@ def test_deprecated_default_roles_remain_usable(monkeypatch, tmp_path, caplog):
     config = ai_config.load()
     config["providers"]["openai"]["models"]["gpt-6-luna"]["status"] = "deprecated"
     use_config(config, monkeypatch, tmp_path)
-    for operation, role in (("extract.ai", None), ("generate.ai", None), ("extract.ai", "test")):
+    for operation, role in (("extract.ai", None), ("generate.ai", None), ("generate.ai", "test")):
         assert ai_config.resolve(operation, role=role)["model"] == "gpt-6-luna"
     assert not caplog.records  # Only execution emits the warning.
 
@@ -287,18 +287,21 @@ def test_explicit_and_operation_defaults_have_documented_precedence(monkeypatch,
     models = config["providers"]["openai"]["models"]
     models["gpt-6-luna"]["default_for"] = ["global", "generate.ai"]
     models["configured-extract"] = {
-        "status": "active", "default_for": ["extract.ai"],
+        "status": "active", "apis": ["responses"],
         "defaults": {"reasoning": {"effort": "high", "summary": "auto"}},
-        "supported_values": {"reasoning.effort": ["high", "low"]},
+        "parameter_schema": {"properties": {"reasoning": {"enum": ["high", "low"]}}},
     }
     models["configured-test"] = {"status": "active", "default_for": ["test"]}
-    config["operations"]["extract.ai"]["defaults"]["reasoning"] = {"effort": "low"}
+    config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]["default_selection"]["model"] = "configured-extract"
+    config["operations"]["extract.ai"]["actions"]["run"]["defaults"]["reasoning"] = {"effort": "low"}
     use_config(config, monkeypatch, tmp_path)
     policy = ai_config.resolve("extract.ai")
     assert policy["model"] == "configured-extract"
     assert policy["reasoning"] == {"effort": "low", "summary": "auto"}
-    assert ai_config.resolve("extract.ai", role="test")["model"] == "configured-test"
-    assert ai_config.resolve("extract.ai", model="explicit-model", role="test")["model"] == "explicit-model"
+    assert ai_config.resolve("generate.ai", role="test")["model"] == "configured-test"
+    assert ai_config.resolve("extract.ai", model="explicit-model")["model"] == "explicit-model"
+    with pytest.raises(ValueError, match="cannot select"):
+        ai_config.resolve("extract.ai", role="test")
 
 
 def test_global_fallback_does_not_replace_embedding_or_retrieval_roles(monkeypatch, tmp_path):
@@ -314,14 +317,15 @@ def test_global_fallback_does_not_replace_embedding_or_retrieval_roles(monkeypat
         ai_config.resolve("embeddings", provider="jina")
 
 
-def test_provider_local_roles_support_a_configured_jina_default(monkeypatch, tmp_path):
+def test_caller_can_select_a_configured_jina_default(monkeypatch, tmp_path):
     config = ai_config.load()
     config["providers"]["jina"]["models"]["custom-jina-model"] = {
-        "status": "active", "default_for": ["embeddings"],
+        "status": "active", "apis": ["embeddings"],
         "defaults": {"dimensions": 64},
     }
+    config["callers"]["wranglespy"]["operations"]["embeddings"]["actions"]["run"]["default_selection"].update(provider="jina", model="custom-jina-model")
     use_config(config, monkeypatch, tmp_path)
-    assert ai_config.resolve("embeddings")["model"] == "text-embedding-3-small"
+    assert ai_config.resolve("embeddings")["model"] == "custom-jina-model"
     jina = ai_config.resolve("embeddings", provider="jina")
     assert jina["model"] == "custom-jina-model"
     assert jina["dimensions"] == 64
@@ -336,7 +340,7 @@ def test_custom_model_and_endpoint_are_preserved(monkeypatch, tmp_path):
     assert policy["model"] == "unlisted-model"
     assert policy["endpoints"]["responses"] == "https://custom.example/responses"
     assert policy["default_concurrency"] == 32
-    assert "reasoning" not in policy
+    assert policy["reasoning"] == {"effort": "none"}
     assert "text" not in policy
 
 
@@ -346,7 +350,7 @@ def test_snapshot_inherits_model_options_with_exact_overrides(monkeypatch, tmp_p
     models["gpt-6-luna-2026-09-25"] = {
         "status": "active", "default_for": [],
         "defaults": {"reasoning": {"effort": "high"}},
-        "supported_values": {"reasoning.effort": ["low", "high"]},
+        "parameter_schema": {"properties": {"reasoning": {"enum": ["low", "high"]}}},
     }
     use_config(config, monkeypatch, tmp_path)
     policy = ai_config.resolve("extract.ai", model="gpt-6-luna-2026-09-25")
@@ -367,6 +371,10 @@ def test_replacement_uses_its_own_models(monkeypatch, tmp_path):
     config = ai_config.load()
     models = config["providers"]["openai"]["models"]
     models["replacement"] = models.pop("gpt-6-luna")
+    config["operations"]["notes"]["actions"]["summarize"]["compatible_apis"][0]["models"] = ["replacement"]
+    for caller in config["callers"].values():
+        for action in caller["operations"]["extract.ai"]["actions"].values():
+            action["default_selection"]["model"] = "replacement"
     use_config(config, monkeypatch, tmp_path)
     assert ai_config.resolve("extract.ai")["model"] == "replacement"
     assert ai_config.model_capabilities("gpt-6-luna") == {}
@@ -379,7 +387,7 @@ def test_results_are_defensive_and_edits_reload_after_clear_cache(monkeypatch, t
     policy["cache"]["enabled"] = False
     policy["endpoints"]["responses"] = "modified"
     assert ai_config.extract_ai()["cache"]["enabled"] is True
-    config["operations"]["extract.ai"]["defaults"]["retries"] = 3
+    config["operations"]["extract.ai"]["actions"]["run"]["defaults"]["retries"] = 3
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     assert ai_config.extract_ai()["retries"] == 1
     ai_config.clear_cache()
@@ -406,15 +414,15 @@ def test_inherited_snapshot_defaults_are_validated(monkeypatch, tmp_path):
     (lambda c: c["providers"]["openai"]["models"]["gpt-4o-mini"].update(default_for=["global"]), "Duplicate default role"),
     (lambda c: c["providers"]["openai"]["models"]["gpt-4o"].update(default_for="global"), "list of non-empty roles"),
     (lambda c: c["providers"]["openai"]["models"]["gpt-4o-mini"].update(default_for=["extrcat.ai"]), "unknown default role"),
-    (lambda c: c["providers"]["openai"]["models"]["gpt-6-luna"]["supported_values"].update({"reasoning.effort": True}), "list of enum values"),
-    (lambda c: c["providers"]["openai"]["models"]["gpt-6-luna"]["supported_values"].update({"reasoning.effort": [True]}), "list of enum values"),
+    (lambda c: c["providers"]["openai"]["models"]["gpt-6-luna"]["parameter_schema"]["properties"]["reasoning"].update(enum=True), "Invalid Draft"),
+    (lambda c: c["providers"]["openai"]["models"]["gpt-6-luna"]["parameter_schema"]["properties"]["reasoning"].update(enum=[True]), "string choices"),
     (lambda c: c["providers"]["openai"]["models"]["gpt-6-luna"]["defaults"]["reasoning"].update(effort="invalid"), "must be one of"),
     (lambda c: c["operations"]["generate.ai"]["defaults"].update(reasoning={"effort": "invalid"}), "must be one of"),
     (lambda c: c["operations"]["generate.ai"]["defaults"].update(reasoning="low"), "reasoning must be an object"),
-    (lambda c: c["operations"]["extract.ai"]["defaults"].update(default_concurrency=True), "must be an integer"),
-    (lambda c: c["operations"]["extract.ai"]["defaults"].update(request_timeout_seconds=float("nan")), "positive finite"),
-    (lambda c: c["operations"]["extract.ai"]["defaults"]["cache"].update(enabled="true"), "must be true or false"),
-    (lambda c: c["operations"]["embeddings"].update(provider="missing"), "unconfigured provider"),
+    (lambda c: c["operations"]["extract.ai"]["actions"]["run"]["defaults"].update(default_concurrency=True), "must be an integer"),
+    (lambda c: c["operations"]["extract.ai"]["actions"]["run"]["defaults"].update(request_timeout_seconds=float("nan")), "positive finite"),
+    (lambda c: c["operations"]["extract.ai"]["actions"]["run"]["defaults"]["cache"].update(enabled="true"), "must be true or false"),
+    (lambda c: c["operations"]["embeddings"]["actions"]["run"]["compatible_apis"][0].update(provider="missing"), "Unsupported embeddings interface"),
 ])
 def test_invalid_configs_fail_before_request_resolution(monkeypatch, tmp_path, mutation, match):
     config = copy.deepcopy(ai_config.load())

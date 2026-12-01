@@ -7,7 +7,7 @@ The **External API Registry** (ExAPI Registry) in `wrangles/ai_defaults.yml` def
 Model entries describe lifecycle, default roles, model-specific defaults and supported parameter values. Operations hold concurrency, timeouts, caching and extraction prompts.
 Optional `applications` metadata is a list of non-empty strings,
 such as `[embeddings]` or `[data_extraction, description_writing]`. These labels help readers find
-models; `default_for` selects defaults. Application labels are not sent to APIs.
+models. Migrated operations select defaults under `callers`. Application labels are not sent to APIs.
 Provider `documentation` links, including `model_cards`, are reference material
 and are independent of request URLs in `apis.<api>.endpoint`.
 
@@ -24,23 +24,37 @@ providers:
       gpt-6-luna:
         status: active
         applications: [data_extraction, description_writing]
-        default_for: [global, test, extract.ai, generate.ai]
+        apis: [responses]
+        default_for: [global, test, generate.ai]
         defaults:
           reasoning:
             effort: none
           text:
             verbosity: low
-        supported_values:
-          reasoning.effort: [none, low, medium, high, xhigh, max]
-          text.verbosity: [low, medium, high]
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: {type: string, enum: [none, low, medium, high, xhigh, max]}
+            verbosity: {type: string, enum: [low, medium, high]}
 operations:
   extract.ai:
-    provider: openai
-    protocol: responses
-    defaults:
-      default_concurrency: 32
-      request_timeout_seconds: 12
-      retries: 1
+    actions:
+      run:
+        compatible_apis:
+          - provider: openai
+            api: responses
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        defaults:
+          default_concurrency: 32
+          request_timeout_seconds: 12
+          retries: 1
+callers:
+  wranglespy:
+    operations:
+      extract.ai:
+        actions:
+          run:
+            default_selection: {provider: openai, api: responses, model: gpt-6-luna}
 ```
 
 `status` is `active`, `deprecated`, or `retired`. It describes the model's status
@@ -55,16 +69,9 @@ continues normally. This also applies to configured defaults, saved definitions,
 and tests. The warning is issued once per operation, outside row and retry loops;
 reading or resolving the ExAPI Registry does not emit warnings.
 
-The `global` role is a fallback for text extraction and generation. Embeddings
-and URL retrieval use their own roles and never inherit a text model. The `test`
-role is selected explicitly by a test or trial runner; importing pytest does
-not change production model selection.
+The `global` and opt-in `test` roles remain available for generation. Extraction and general embeddings select their default model from the caller's action. GitHub extraction tests can use a complete `WRANGLES_AI_CONFIG` replacement to select a different model.
 
-`supported_values` contains lists of enum values, not flags for individual enum
-members. It records capabilities for the models we configure; it is not an
-automatically discovered inventory of every provider model. A provider entry
-does not implement a new adapter. For example, the reserved Anthropic section
-does not enable Anthropic extraction.
+Model parameter schemas declare the reasoning, verbosity and embedding task choices an editor can display. A finite `enum` lists the choices. A `false` property schema marks an unsupported option. Provider availability is checked when making a request.
 
 Use `protocol_defaults` for tuning that applies only to a specific protocol:
 
@@ -79,10 +86,7 @@ gpt-4o-mini:
 
 ## Resolution and Overrides
 
-An operation selects its configured provider and protocol, then its model by
-default role. Model defaults and protocol-specific defaults are combined with
-operation defaults; operation defaults take precedence. Explicit caller
-arguments take precedence over resolved defaults, including `False` and `0`.
+The caller's action selects a provider, API and optional model. Shared defaults merge in API, model, protocol, operation/action and caller/action order. Explicit arguments take precedence, including `False` and `0`.
 Endpoint overrides remain available in APIs that already expose them.
 
 Packaged operations default to one additional retry after the first attempt,
@@ -91,8 +95,7 @@ to disable retries. Temperature is model-specific: modern OpenAI
 models and Gemini URL retrieval leave it unset, while legacy GPT-4o Chat Completions
 keeps `0.2`. Unset temperature uses the provider's default (`1.0` for Gemini 3).
 
-For extraction, a saved definition's model retains its existing precedence over
-the caller's `model`. Both tuning and runtime defaults are resolved for that
+For extraction, an explicit `model` overrides the saved model for that call. Omitting it preserves the saved model, then falls back to the caller's selection. Both tuning and runtime defaults are resolved for that
 selected model before applying explicit caller overrides.
 Extraction accepts the simple recipe form `reasoning: none` and the equivalent
 nested form `reasoning: {effort: none}`. Direct Python calls likewise accept
@@ -105,8 +108,7 @@ including unlisted and future models. Reasoning is always sent to the provider;
 unsupported settings produce a provider error instead of silently applying the
 provider default. Declared verbosity enums are checked against the requested
 value; unsupported verbosity values are warned about and omitted.
-Recipe reasoning includes `max`. Saved `ReasoningEffort` remains `none|low` to
-preserve compatibility with existing editors that use that narrower contract.
+Saved `ReasoningEffort` accepts a string, including extended efforts such as `high`. The XL editor limits new explicit choices to its supported `none` and `low`. Extraction reads the first populated saved model setting in this order: `GPTModel`, `AIModel`, `model`, `GPTModelName`.
 
 The config loader rejects malformed declarations, conflicting default roles,
 and configured enum defaults outside declared supported values. It does not
@@ -120,7 +122,7 @@ from wrangles import ai_config
 
 extraction = ai_config.resolve("extract.ai")
 embeddings = ai_config.resolve("embeddings")
-trial = ai_config.resolve("extract.ai", role="test")
+trial = ai_config.resolve("generate.ai", role="test")
 
 # Existing helper remains available.
 assert ai_config.extract_ai() == extraction
@@ -178,14 +180,11 @@ saved-definition settings retain their precedence.
 Generation remains unreleased. Its existing direct-Python and recipe strictness
 defaults are represented by `strict` and `recipe_strict`, respectively.
 
-Extraction uses the operation's `defaults` directly. There is no profile registry
-or caller-selectable preset behavior; the unused `profile` label has been removed.
-A named preset system is outside the current configuration work.
+Extraction combines `operations.extract.ai.actions.run.defaults` with the selected model and caller's settings.
 
 ### Jina
 
-Jina requires an explicit model or a Jina model in the ExAPI Registry assigned the `embeddings`
-role; the package does not invent a Jina model default. Explicit Jina URLs retain
+Jina requires an explicit model unless the caller's `embeddings` run selection already names a Jina model. Explicit Jina URLs retain
 their existing provider inference. Jina uses the complete `/v1/embeddings`
 request URL on `api.jina.ai` in `providers.jina.apis.embeddings.endpoint`.
 

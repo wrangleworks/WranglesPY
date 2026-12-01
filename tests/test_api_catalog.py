@@ -339,7 +339,7 @@ def test_snapshot_cannot_be_changed_through_returned_values():
 def test_service_actions_export_only_verified_bindings_for_the_selected_environment(tmp_path):
     snapshot = api_config.load_snapshot()
     packaged = api_config.export_catalog(snapshot)["callers"]["wranglespy"]["operations"]
-    assert set(packaged) == {DECISIONS, SEARCH, TRANSLATE}
+    assert set(packaged) == {DECISIONS, SEARCH, TRANSLATE, "extract.ai", "embeddings"}
     assert all(set(operation["actions"]) == {"run"} for operation in packaged.values())
     assert "key_id" not in json.dumps(packaged)
     lookup = {"provider": "openai", "api": "embeddings", "model": "text-embedding-3-small"}
@@ -398,7 +398,7 @@ def test_packaged_registry_declares_provisioning_for_every_provider_binding():
 def test_reject_invalid_credential_sources(replace, operation, sources):
     config = api_config.load_snapshot().config
     entry = config["operations"][operation]
-    binding = entry["actions"]["run"]["compatible_apis"][0] if operation == SEARCH else entry
+    binding = entry["actions"]["run"]["compatible_apis"][0]
     binding["credential_sources"] = sources
     replace(config)
     with pytest.raises(ValueError, match="credential_sources"):
@@ -418,7 +418,7 @@ def test_service_owned_action_rejects_customer_key_without_caller_selection(repl
 def test_provisioning_cannot_be_supplied_in_runtime_defaults(replace, operation):
     config = api_config.load_snapshot().config
     entry = config["operations"][operation]
-    policy = entry["actions"]["summarize"] if operation == "notes" else entry
+    policy = entry["actions"]["summarize" if operation == "notes" else "run"]
     policy.setdefault("defaults", {}).setdefault("parameters", {})["credential_sources"] = {"service": "github_secrets"}
     replace(config)
     with pytest.raises(ValueError, match="defaults"):
@@ -525,7 +525,7 @@ def test_omitted_decision_action_is_unavailable_without_disabling_search(replace
     config = api_config.load_snapshot().config
     config["callers"]["wranglespy"]["operations"][DECISIONS]["actions"].clear()
     replace(config)
-    assert set(api_config.export_catalog()["callers"]["wranglespy"]["operations"]) == {SEARCH, TRANSLATE}
+    assert set(api_config.export_catalog()["callers"]["wranglespy"]["operations"]) == {SEARCH, TRANSLATE, "extract.ai", "embeddings"}
     assert api_config.resolve(SEARCH).choice.selection() == AI_MODE
     with pytest.raises(ValueError, match="No API selection"):
         api_config.resolve("ai.answers")
@@ -545,7 +545,111 @@ def test_invalid_registry_fails_before_execution(change, replace):
     elif change == "setting":
         action(config, SEARCH)["defaults"] = {"retries": 2}
     else:
-        config["callers"]["wranglesxl"] = config["callers"]["wranglespy"]
+        config["callers"]["unknown"] = config["callers"]["wranglespy"]
     replace(config)
     with pytest.raises(ValueError):
         api_config.export_catalog()
+
+def test_extraction_and_embedding_choices_have_separate_public_views(replace):
+    config = api_config.load_snapshot().config
+    models = config["providers"]["openai"]["models"]
+    models["gpt-6-sol"]["defaults"]["reasoning"]["summary"] = "private-summary"
+    models["gpt-6-sol"]["parameter_schema"] = {
+        "type": "object", "description": "private-description",
+        "$defs": {"internal": {"const": "private-value"}},
+        "properties": {**models["gpt-6-sol"]["parameter_schema"]["properties"],
+                       "internal": {"$ref": "#/$defs/internal", "examples": ["private-example"]}},
+    }
+    models["gpt-6-luna-2026-11-01"] = {"status": "deprecated", "defaults": {"text": {"verbosity": "high"}}}
+    models["retired-language-model"] = {"status": "retired", "apis": ["responses"]}
+    replace(config)
+    snapshot = api_config.load_snapshot()
+    catalog = api_config.export_catalog(snapshot)
+    assert catalog["configuration"]["version"] == catalog["schema_version"] == 4
+    serialized = json.dumps(catalog)
+    for private in ("private-", "ttl_seconds", "instructions", "api.openai.com", "$ref", "credential_sources"):
+        assert private not in serialized
+    for caller, actions in (("wranglespy", ("run",)), ("wranglesxl", ("run", "edit"))):
+        operations = catalog["callers"][caller]["operations"]
+        assert set(operations["extract.ai"]["actions"]) == set(actions)
+        for name in actions:
+            cell = operations["extract.ai"]["actions"][name]
+            assert cell["default_selection"] == {"provider": "openai", "api": "responses", "model": "gpt-6-luna"}
+            options = {c["model"]: c for c in cell["choices"] if c["api"] == "responses"}
+            assert options["gpt-4o"]["status"] == "deprecated"
+            assert options["gpt-4o"]["parameter_schema"]["properties"]["verbosity"] is False
+            assert "retired-language-model" not in options
+            assert options["gpt-6-sol"]["parameter_schema"]["properties"]["reasoning"]["enum"] == [
+                "none", "low", "medium", "high", "xhigh", "max",
+            ]
+            assert options["gpt-6-luna-2026-11-01"]["defaults"]["text"] == {"verbosity": "high"}
+            assert all("embedding" not in model for model in options)
+        embeddings = operations["embeddings"]["actions"]["run"]
+        assert embeddings["default_selection"]["model"] == "text-embedding-3-small"
+        choices = {choice["model"]: choice for choice in embeddings["choices"]}
+        assert set(choices) == {"text-embedding-3-small", "text-embedding-3-large", "jina-embeddings-v5-omni-small"}
+        jina = choices["jina-embeddings-v5-omni-small"]
+        assert jina["defaults"]["task"] == "text-matching"
+        assert jina["parameter_schema"]["properties"]["task"]["enum"] == [
+            "retrieval.query", "retrieval.passage", "text-matching", "clustering", "classification",
+        ]
+    for wrong in ("text-embedding-3-large", "jina-embeddings-v5-omni-small"):
+        with pytest.raises(ValueError, match="incompatible"):
+            api_config.resolve("extract.ai", model=wrong)
+
+
+def test_saved_and_explicit_model_and_reasoning_provenance():
+    saved = {"model": "gpt-6-sol", "reasoning": {"effort": "low"}}
+    inherited = api_config.resolve("extract.ai", saved=saved)
+    assert inherited.choice.model == "gpt-6-sol"
+    assert inherited.provenance["model"] == inherited.provenance["reasoning.effort"] == "saved"
+    explicit = api_config.resolve("extract.ai", model="gpt-6-luna", saved=saved,
+                                  overrides={"reasoning": {"effort": "none"}, "store": False, "retries": 0})
+    assert explicit.provenance["model"] == explicit.provenance["reasoning.effort"] == "explicit"
+    assert explicit.defaults["store"] is False and explicit.defaults["retries"] == 0
+    assert saved == {"model": "gpt-6-sol", "reasoning": {"effort": "low"}}
+    assert api_config.resolve("extract.ai").provenance["model"] == "caller"
+    nested = api_config.resolve("extract.ai", saved=saved, overrides={"reasoning": {"summary": "auto"}})
+    assert nested.defaults["reasoning"] == {"effort": "low", "summary": "auto"}
+    assert nested.provenance["reasoning.effort"] == "saved"
+
+
+def test_missing_extraction_action_is_unavailable_in_its_caller_context(replace):
+    config = api_config.load_snapshot().config
+    del config["callers"]["wranglesxl"]["operations"]["extract.ai"]["actions"]["run"]
+    replace(config)
+    with api_config.caller_context("wranglesxl"):
+        with pytest.raises(ValueError, match="wranglesxl/extract.ai/run"):
+            api_config.resolve("extract.ai")
+        assert api_config.resolve("extract.ai", action="edit").choice.model == "gpt-6-luna"
+    assert api_config.resolve("extract.ai").choice.model == "gpt-6-luna"
+
+def test_model_schema_references_are_validated_locally_and_private_choices_stay_private(replace):
+    config = api_config.load_snapshot().config
+    model = config["providers"]["openai"]["models"]["gpt-6-sol"]
+    model["parameter_schema"] = {
+        "$defs": {"efforts": {"enum": ["none", "low", "high"], "description": "private source"},
+                  "internalVerbosity": {"enum": ["low", "medium"]}},
+        "properties": {"reasoning": {"allOf": [{"$ref": "#/$defs/efforts"}, {"not": {"const": "high"}}]},
+                       "verbosity": {"$ref": "#/$defs/internalVerbosity"}},
+    }
+    config["providers"]["openai"]["apis"]["responses"]["public_definitions"] = ["efforts"]
+    replace(config)
+    assert ai_config.model_supported_values("gpt-6-sol")["reasoning.effort"] == ["none", "low"]
+    choice = next(c for c in action(api_config.export_catalog(), "extract.ai")["choices"]
+                  if c["api"] == "responses" and c["model"] == "gpt-6-sol")
+    assert "reasoning" in choice["parameter_schema"]["properties"]
+    assert "verbosity" not in choice["parameter_schema"]["properties"]
+    assert "text" not in choice["defaults"]
+    assert not any(name in json.dumps(choice) for name in ("private source", "$ref", "internalVerbosity"))
+
+
+def test_dated_selection_uses_its_only_compatible_protocol(replace):
+    config = api_config.load_snapshot().config
+    config["providers"]["openai"]["models"]["gpt-4o"]["apis"] = ["chat_completions"]
+    replace(config)
+    result = api_config.resolve("extract.ai", saved={"model": "gpt-4o-2024-08-06"})
+    assert result.choice.api == "chat_completions" and result.choice.status == "deprecated"
+    assert result.defaults["temperature"] == 0.2
+    with pytest.raises(ValueError, match="incompatible"):
+        api_config.resolve("extract.ai", model="gpt-4o-2024-08-06", api="responses")

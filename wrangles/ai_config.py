@@ -128,14 +128,14 @@ def _resolve_model_operation(config: dict, operation: str, model=None, provider=
             raise ValueError(f"AI operation {operation!r} requires an explicit model.")
         wanted = role if role is not None else operation
         _string(wanted, "role")
-        if wanted in {"global", "test"} and operation not in {"extract.ai", "generate.ai"}:
+        if wanted in {"global", "test"} and operation != "generate.ai":
             raise ValueError(f"Role {wanted!r} cannot select a model for {operation!r}.")
         models = _provider_models(config, provider)
         matches = [name for name, entry in models.items()
                    if wanted in entry.get("default_for", [])]
         # A global language-model default must never replace an embedding or
         # provider-specific retrieval model.
-        if not matches and role is None and operation in {"extract.ai", "generate.ai"}:
+        if not matches and role is None and operation == "generate.ai":
             matches = [name for name, entry in models.items()
                        if "global" in entry.get("default_for", [])]
         if not matches:
@@ -161,6 +161,7 @@ def _resolve_model_operation(config: dict, operation: str, model=None, provider=
 
 
 def _validate_model_policies(config: dict) -> None:
+    from .api_config.parameters import model_enums
     providers = _object(config.get("providers"), "providers")
     operations = _object(config.get("operations"), "operations")
     for provider, policy in providers.items():
@@ -196,12 +197,15 @@ def _validate_model_policies(config: dict) -> None:
             for role in roles:
                 if role not in {"global", "test"} and role not in operations:
                     raise ValueError(f"{location}: unknown default role {role!r}.")
+                if "actions" in operations.get(role, {}):
+                    raise ValueError(f"{location}: {role} selects its default model through the caller default_selection.")
                 if role in assigned_roles:
                     raise ValueError(f"Duplicate default role {role!r}: {assigned_roles[role]} and {location}.")
                 assigned_roles[role] = location
             defaults = _object(entry.get("defaults", {}), f"{location}.defaults")
             _validate_settings(defaults, f"{location}.defaults")
-            supported = _object(entry.get("supported_values", {}), f"{location}.supported_values")
+            _object(entry.get("supported_values", {}), f"{location}.supported_values")
+            supported = model_enums(entry)
             for path, values in supported.items():
                 if (any(not key for key in path.split(".")) or not isinstance(values, list)
                         or any(type(value) not in {str, int, float} for value in values)):
@@ -219,7 +223,7 @@ def _validate_model_policies(config: dict) -> None:
         for model in policy.get("models", {}):
             entry = _model_entry(config, provider, model)
             defaults = entry.get("defaults", {})
-            supported = entry.get("supported_values", {})
+            supported = model_enums(entry)
             location = f"providers.{provider}.models.{model}"
             _validate_defaults(defaults, supported, location + ".defaults")
             for protocol, overrides in entry.get("protocol_defaults", {}).items():
@@ -242,7 +246,7 @@ def _validate_model_policies(config: dict) -> None:
         models = providers[provider].get("models", {}) if policy.get("requires_model", False) else [None]
         for model in models:
             resolved = _resolve_model_operation(config, operation, model=model)
-            supported = _model_entry(config, resolved["provider"], resolved["model"]).get("supported_values", {})
+            supported = model_enums(_model_entry(config, resolved["provider"], resolved["model"]))
             _validate_defaults(resolved, supported, location + ".defaults")
 
 
@@ -287,12 +291,10 @@ def resolve(operation: str, model: str = None, provider: str = None,
             protocol: str = None, role: str = None, *, overrides=None) -> dict:
     """Resolve one operation without changing explicit per-call selections.
 
-    Explicit model wins over the requested role, then the operation's default
-    role, then (for extraction/generation only) the global role. A role such as
-    'test' is opt-in. Defaults merge model -> protocol -> operation; callers
-    apply explicit request options last. Unlisted explicit models are accepted.
+    Action-based operations select the caller's provider, API and model.
+    Operations using model roles resolve explicit models first, then the role.
     """
-    if operation in {"ai.answers", "ai.decisions"}:
+    if operation in {"ai.answers", "ai.decisions", "extract.ai", "embeddings"}:
         if role is not None:
             raise ValueError(f"Role {role!r} cannot select a model for {operation!r}.")
         from . import api_config
@@ -315,17 +317,29 @@ def model_defaults(model: str, provider: str = "openai", protocol: str = None) -
 
 def model_supported_values(model: str, provider: str = "openai") -> dict:
     """Return declared enums for a model, including dated snapshots."""
-    return _model_entry(_config(), provider, model).get("supported_values", {})
+    from .api_config.parameters import model_enums
+    return model_enums(_model_entry(_config(), provider, model))
+
+
+def _supports_verbosity(model, supported, verbosity):
+    allowed = supported.get("text.verbosity")
+    if allowed is not None:
+        return verbosity in allowed
+    return (model or "").strip().lower().startswith("gpt-5")
 
 
 def warn_if_deprecated(model: str, provider: str = "openai") -> None:
     """Warn at the caller boundary when the ExAPI Registry marks a model deprecated."""
     provider = provider.strip().lower()
     if _model_entry(_config(), provider, model).get("status") == "deprecated":
-        _logging.warning(
-            "AI model has deprecated status in the ExAPI Registry; continuing execution :: provider :: %s, model :: %s",
-            provider, model,
-        )
+        _warn_deprecated(model, provider)
+
+
+def _warn_deprecated(model, provider):
+    _logging.warning(
+        "AI model has deprecated status in the ExAPI Registry; continuing execution :: provider :: %s, model :: %s",
+        provider, model,
+    )
 
 
 def model_capabilities(model: str) -> dict:

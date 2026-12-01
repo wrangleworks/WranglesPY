@@ -3,6 +3,7 @@ Functions to extract information from unstructured text.
 """
 import re as _re
 import logging as _logging
+import sys as _sys
 from typing import Union as _Union
 from . import config as _config
 from . import data as _data
@@ -11,6 +12,7 @@ from .format import flatten_lists as _flatten_lists
 from . import openai as _openai
 from . import openai_responses as _openai_responses
 from . import ai_config as _ai_config
+from . import api_config as _api_config
 from . import ai_definition as _ai_definition
 from .ai import cache as _ai_cache
 
@@ -33,6 +35,15 @@ def _normalize_ai_protocol(protocol: str) -> str:
     return protocol
 
 
+def _validate_ai_endpoint(protocol, url, web_search):
+    if web_search and protocol != "responses":
+        raise ValueError("web_search is supported only with protocol='responses'.")
+    if url and protocol == "responses" and "/chat/completions" in url:
+        raise ValueError("A Chat Completions url cannot be used with protocol='responses'.")
+    if url and protocol == "chat_completions" and "/responses" in url:
+        raise ValueError("A Responses url cannot be used with protocol='chat_completions'.")
+
+
 def _validate_ai_runtime_settings(
     threads: int,
     timeout: float,
@@ -42,8 +53,8 @@ def _validate_ai_runtime_settings(
         raise ValueError("threads must be a positive integer.")
     if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
         raise ValueError("retries must be a non-negative integer.")
-    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
-        raise ValueError("timeout must be a positive number of seconds.")
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= _sys.float_info.max:
+        raise ValueError("timeout must be a positive finite number of seconds.")
 
 
 def _cacheable_ai_result(result) -> bool:
@@ -182,6 +193,8 @@ def ai(
     web_search: bool = False,
     instructions: _Union[str, list] = None,
     metadata: dict = None,
+    *,
+    _on_output_fields=None,
     **kwargs
 ) -> _Union[dict, list]:
     """
@@ -236,43 +249,19 @@ def ai(
     :return: Extracted information. When web_search is true, returns a dictionary (or list of
         dictionaries) containing web_search_sources, including for single-field output.
     """
-    policy = _ai_config.extract_ai()
-    provider = str(provider or policy.get("provider", "openai")).strip().lower()
-    if provider != "openai":
-        raise ValueError(
-            f"Unsupported extract.ai provider {provider!r}. Phase 1 supports only 'openai'."
-        )
-
-    if protocol is None:
-        if url and "/chat/completions" in url:
-            protocol = "chat_completions"
-            _LOG.warning(
-                "Inferred legacy protocol 'chat_completions' from url; "
-                "set protocol explicitly while upgrading this definition."
-            )
-        else:
-            protocol = policy.get("protocol", "responses")
-    protocol = _normalize_ai_protocol(protocol)
-    policy = _ai_config.resolve(
-        "extract.ai", model=model, provider=provider, protocol=protocol
-    )
+    if kwargs.keys() & {"caller", "context", "key_id", "credential_sources"}:
+        raise ValueError("Caller context and credential metadata cannot be passed as extraction parameters.")
+    if provider is not None and (not isinstance(provider, str) or provider.strip().lower() != "openai"):
+        raise ValueError(f"Unsupported extract.ai provider {provider!r}. Phase 1 supports only 'openai'.")
+    if protocol is None and url and "/chat/completions" in url:
+        protocol = "chat_completions"
+        _LOG.warning("Inferred legacy protocol 'chat_completions' from url; set protocol explicitly.")
     if not isinstance(web_search, bool):
         raise ValueError("web_search must be true or false.")
-    if web_search and protocol != "responses":
-        raise ValueError("web_search is supported only with protocol='responses'.")
-
-    if url:
-        if protocol == "responses" and "/chat/completions" in url:
-            raise ValueError("A Chat Completions url cannot be used with protocol='responses'.")
-        if protocol == "chat_completions" and "/responses" in url:
-            raise ValueError("A Responses url cannot be used with protocol='chat_completions'.")
-    else:
-        url = policy.get("endpoints", {}).get(protocol)
-    if not url:
-        raise ValueError(f"No endpoint is configured for extract.ai protocol {protocol!r}.")
-
-    model = model or policy.get("model")
-    if not isinstance(model, str) or not model.strip():
+    if protocol is not None:
+        protocol = _normalize_ai_protocol(protocol)
+        _validate_ai_endpoint(protocol, url, web_search)
+    if model is not None and (not isinstance(model, str) or not model.strip()):
         raise ValueError("model must be a non-empty string.")
     if strict is not None and not isinstance(strict, bool):
         raise ValueError("strict must be true or false.")
@@ -311,6 +300,7 @@ def ai(
         input_was_scalar = True
         input = [input]
 
+    snapshot = _api_config.load_snapshot()
     saved_model_content = (
         _data.model_content(model_id)
         if model_id is not None
@@ -318,7 +308,6 @@ def ai(
     )
     compiled = _ai_definition.compile_definition(
         output,
-        model=model,
         messages=instructions,
         examples=record_examples,
         # Dynamic paths are detected independently of strict mode. Finalize
@@ -328,23 +317,25 @@ def ai(
         source=f"saved model {model_id}" if model_id else "recipe/Python output",
     )
     output = compiled.output
-    model = compiled.model
-    # Saved definitions can select a different model. Resolve all defaults
-    # after compilation, preserving the existing saved-model precedence.
-    policy = _ai_config.resolve(
-        "extract.ai", model=model, provider=provider, protocol=protocol
-    )
-    _ai_config.warn_if_deprecated(model, provider=provider)
-    threads = threads if threads is not None else policy.get("default_concurrency", 32)
-    timeout = timeout if timeout is not None else policy.get("request_timeout_seconds", 12)
-    retries = retries if retries is not None else policy.get("retries", 1)
-    strict = strict if strict is not None else policy.get("strict", True)
-    store = store if store is not None else policy.get("store", True)
-    if not isinstance(strict, bool):
-        raise ValueError("strict must be true or false.")
-    if not isinstance(store, bool):
-        raise ValueError("store must be true or false.")
-    _validate_ai_runtime_settings(threads, timeout, retries)
+    if _on_output_fields is not None:
+        _on_output_fields(list(compiled.key_to_original.values()))
+    saved = {key: value for key, value in (("model", compiled.model), ("reasoning", compiled.reasoning))
+             if value is not None}
+    overrides = {key: value for key, value in (
+        ("reasoning", reasoning), ("strict", strict), ("store", store), ("default_concurrency", threads),
+        ("request_timeout_seconds", timeout), ("retries", retries),
+    ) if value is not None}
+    resolved = _api_config.resolve("extract.ai", model=model, provider=provider, api=protocol,
+                                   saved=saved, overrides=overrides, snapshot=snapshot)
+    policy = resolved.defaults
+    if protocol is None:
+        _validate_ai_endpoint(resolved.choice.api, url, web_search)
+    model, provider, protocol = resolved.choice.request_model, resolved.choice.transport, resolved.choice.api
+    url = url or resolved.endpoint
+    if resolved.choice.status == "deprecated":
+        _ai_config._warn_deprecated(model, provider)
+    threads, timeout, retries = policy["default_concurrency"], policy["request_timeout_seconds"], policy["retries"]
+    strict, store = policy["strict"], policy["store"]
     cache_policy = _ai_cache.resolve_policy(
         policy.get("cache", {}), enabled=cache, ttl_seconds=cache_ttl,
     )
@@ -355,16 +346,9 @@ def ai(
             ", ".join(compiled.dynamic_paths),
         )
     strict = strict and not compiled.dynamic_paths
-    request_defaults = _openai_responses.request_defaults(
-        {
-            **_ai_config.model_defaults(model, provider=provider, protocol=protocol),
-            **policy,
-        },
-        protocol=protocol,
-    )
+    request_defaults = _openai_responses.request_defaults(policy, protocol=protocol)
     # The named store argument has its own explicit-over-configuration policy.
     request_defaults.pop("store", None)
-    saved_reasoning = compiled.reasoning
     output_generic_key = compiled.output_generic_key
     _key_to_original = compiled.key_to_original
     _needs_remap = compiled.needs_remap
@@ -421,7 +405,7 @@ def ai(
         if "format" in explicit_text:
             raise ValueError("extract.ai controls text.format; define the structured schema with output.")
         text_options = {**policy.get("text", {}), **explicit_text}
-        configured_verbosity = text_options.pop("verbosity", "low")
+        configured_verbosity = text_options.pop("verbosity", None)
         if verbosity is not None:
             configured_verbosity = verbosity
 
@@ -442,15 +426,8 @@ def ai(
         }
         if web_search:
             _enable_responses_web_search(payload)
-        configured_reasoning = (
-            reasoning
-            if reasoning is not None
-            else saved_reasoning or policy.get("reasoning", {"effort": "none"})
-        )
-        # Do not infer reasoning support from a model name or ExAPI Registry entry. New
-        # models must not silently fall back to the provider's reasoning default.
-        payload["reasoning"] = {"effort": "none", **configured_reasoning}
-        if _openai_responses.supports_verbosity(model, configured_verbosity):
+        payload["reasoning"] = policy["reasoning"]
+        if configured_verbosity is not None and _ai_config._supports_verbosity(model, resolved.supported_values, configured_verbosity):
             payload["text"]["verbosity"] = configured_verbosity
         elif verbosity is not None or "verbosity" in explicit_text:
             _LOG.warning(
@@ -548,18 +525,15 @@ def ai(
     # The ExAPI Registry and public arguments use Responses-style names. Translate
     # their effective values for the legacy endpoint instead of dropping them.
     explicit_effort = kwargs.pop("reasoning_effort", None)
-    configured_reasoning = (
-        reasoning if reasoning is not None
-        else {"effort": explicit_effort} if explicit_effort is not None
-        else saved_reasoning or policy.get("reasoning", {})
+    kwargs["reasoning_effort"] = (
+        explicit_effort if explicit_effort is not None and reasoning is None else policy["reasoning"]["effort"]
     )
-    kwargs["reasoning_effort"] = configured_reasoning.get("effort", "none")
     configured_verbosity = (
         verbosity if verbosity is not None
         else policy.get("text", {}).get("verbosity")
     )
     if configured_verbosity is not None:
-        if _openai_responses.supports_verbosity(model, configured_verbosity):
+        if _ai_config._supports_verbosity(model, resolved.supported_values, configured_verbosity):
             kwargs["verbosity"] = configured_verbosity
         else:
             _LOG.warning(

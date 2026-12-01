@@ -1,8 +1,8 @@
 # External API Registry and External API Catalog
 
-The **External API Registry** (ExAPI Registry, YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (alias: `ai.answers`), `search.ai_mode`, or `translate`. The provider API client sends the outbound request. The **External API Catalog** (ExAPI Catalog, JSON) is generated from the same ExAPI Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the ExAPI Registry alone. [Packaged ExAPI Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
+The **External API Registry** (ExAPI Registry, YAML) supplies the choices and defaults WranglesPY resolves when it runs `ai.decisions` (alias: `ai.answers`), `search.ai_mode`, `translate`, `extract.ai`, or `create.embeddings`. The provider API client sends the outbound request. The **External API Catalog** (ExAPI Catalog, JSON) is generated from the same ExAPI Registry so an editor can display available choices before a run or while someone edits a definition. A direct Python run resolves its configuration from the ExAPI Registry alone. [Packaged ExAPI Registry](../wrangles/ai_defaults.yml) · [AI configuration guide](ai_configuration.md) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
-## Using the Python Pilot
+## Caller Selections
 
 The packaged ExAPI Registry uses `wranglespy` for the `PY` caller. In v4 of the ExAPI Registry and ExAPI Catalog, read the default at `callers.wranglespy.operations.<operation>.actions.run.default_selection`. The operation’s `compatible_apis` lists implemented interfaces. A model declares its direct APIs or its route through an intermediary.
 
@@ -11,8 +11,11 @@ The packaged ExAPI Registry uses `wranglespy` for the `PY` caller. In v4 of the 
 | `run` \* `ai.decisions` (alias: `ai.answers`) | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
 | `run` \* `search.ai_mode` | `serpapi / google_ai_mode` | GET the configured search endpoint with the API's `engine=google_ai_mode`, the operation's `output=md` and the input query. The separate `serpapi / google` API identifies classic search. AI Mode has no model selection. |
 | `run` \* `translate` | `deepl / translate` | POST through `/wrangles/translate` with the selected provider and API. `target_language` is a required request kwarg and `source_language` is optional. Both are strings. Wrangles-Translate validates language codes and calls DeepL. [Service contract](https://github.com/wrangleworks/Wrangles-Translate/pull/20) |
+| `run` \* `extract.ai` | `openai / responses / gpt-6-luna` | A Python IDE and a recipe use the same model and reasoning precedence. The ExAPI Catalog lists Responses and Chat Completions choices separately. |
+| `edit` \* `extract.ai` | `openai / responses / gpt-6-luna` | The XL editor can read model choices, lifecycle and tuning for a saved definition. Saving the definition makes no inference request. |
+| `run` \* `create.embeddings` | `openai / embeddings / text-embedding-3-small` | The `embeddings` operation lists OpenAI small and large, plus Jina with its task options. A saved semantic index retains its original vector contract. |
 
-Copy the packaged YAML to create a complete v4 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model (if present), operation/action and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. The loader accepts only schema v4. Migrate a service’s replacement file before deploying a package with a new schema.
+Copy the packaged YAML to create a complete v4 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model and model-specific protocol, operation/action, and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. The loader accepts only schema v4. Migrate a service’s replacement file before deploying a package with a new schema.
 
 Inspect the settings that a run would use before sending a provider request.
 
@@ -23,6 +26,10 @@ snapshot = load_snapshot()
 decision = resolve("ai.decisions", provider="microsoft", snapshot=snapshot)
 print(decision.choice.request_model, decision.provenance["request_model"])
 ```
+
+For `extract.ai`, the call's explicit model wins over a saved model, followed by the caller's configured selection. Reasoning follows the same order. For example, omitting `model` runs a saved Sol definition with Sol. Passing `model="gpt-6-luna"` uses Luna's tuning for that call. A saved effort of `low` applies in either case until the caller explicitly supplies another effort. The saved definition keeps its original settings.
+
+The packaged ExAPI Catalog has `wranglespy` run selections and `wranglesxl` run and edit selections for extraction. A trusted Python host can wrap a run in `with wrangles.api_config.caller_context("wranglesxl"):`. Recipe workers inherit that origin. The XL client, Core and Lambda still need to pass the origin across their service boundaries before XL can use this path. See [XL editor adoption](https://github.com/wrangleworks/WranglesXL/issues/1259).
 
 To generate the ExAPI Catalog, use `export_catalog(snapshot)` from `wrangles.api_config` or run the commands below from an installed package. Omitting the source option selects the active configuration. Omitting `--output-dir` writes JSON to standard output.
 
@@ -57,7 +64,7 @@ The field records policy. The inventory records the observed deployment and any 
 
 ### Backend Actions and Fixed Key IDs
 
-The ExAPI Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged Python ExAPI Catalog lists the three `run` operations above. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
+The ExAPI Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged PY ExAPI Catalog lists five `run` operations. The backend bindings restrict their `models` list to the choices each service implements. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
 
 For example, the following entries belong in a complete v4 replacement for an environment that has verified its lookup trainer’s public OpenAI key ID. The example ID is synthetic.
 
@@ -125,6 +132,4 @@ The XL saved-extraction editor offers supported `none` and `low` reasoning choic
 
 ## Migration Order and Open Decisions
 
-The three Python `run` operations share the resolver and ExAPI Catalog compiler. Saved and inline extraction are the next runtime adoption under #1296. XL needs origin propagation through JS, Core and Lambda for its save → reopen → run trial. Web needs its own caller selections. Backend adoption for semantic lookup and Notes, plus classic search and local Agent inference, can follow as each caller contract is ready.
-
-The Python pilot establishes the source shape and replacement rules above. Extraction next needs saved/inline precedence and editor save/clear semantics. The XL rollout also requires caller propagation, deployment-matched availability and ExAPI Catalog refresh. [Python pilot](https://github.com/wrangleworks/WranglesPY/issues/1295) · [Extraction successor](https://github.com/wrangleworks/WranglesPY/issues/1296) · [Responses-only proposal](https://github.com/wrangleworks/WranglesPY/pull/1251)
+Python now resolves saved and inline extraction and general embeddings through the same configuration used to generate their ExAPI Catalog choices. XL adoption requires origin propagation through JS, Core and Lambda, a deployment-matched ExAPI Catalog, and the editor's save → reopen → run check. The plan tracks editor save/clear behavior and environment publication. [Extraction work](https://github.com/wrangleworks/WranglesPY/issues/1296) · [XL editor](https://github.com/wrangleworks/WranglesXL/issues/1259) · [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)

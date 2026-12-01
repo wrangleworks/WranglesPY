@@ -6,7 +6,6 @@ import re as _re
 import logging as _logging
 import pandas as _pd
 from .. import extract as _extract
-from .. import data as _data
 
 
 _OUTPUT_FORMAT_ALIASES = {
@@ -682,31 +681,22 @@ def ai(
     # Target columns will contain a list of column names
     # to insert to created results into
     target_columns = None
+    renamed_fields = {}
 
     if model_id is not None and output is not None:
-        # If user provided a model_id and output then
-        # output sets the columns for the results
-
-        # Ensure output is a list
-        if isinstance(output, list):
-            target_columns = output
-        else:
-            target_columns = [output]
-
+        target_columns = output if isinstance(output, list) else [output]
         output = None
-
-        # If more than one column is expected to be output
-        # check that matches the length of the model defined
         if len(target_columns) > 1:
-            metadata = {
-                str(k).lower(): v
-                for k, v in _data.model_content(model_id).items()
-            }
-            if len(target_columns) != len(metadata['data']):
-                raise ValueError(
-                  f"The number of columns does not match the number defined in model_id {model_id}. ",
-                  f"Expected {len(metadata['data'])}"
-                )
+            def map_saved_fields(fields):
+                if len(fields) != len(target_columns):
+                    raise ValueError(
+                        f"The number of columns does not match the number defined in model_id {model_id}. "
+                        f"Expected {len(fields)}"
+                    )
+                if set(target_columns) != set(fields):
+                    renamed_fields.update(zip(fields, target_columns))
+
+            kwargs["_on_output_fields"] = map_saved_fields
 
     # Otherwise output defines the schema the AI is expected to produce
 
@@ -762,6 +752,8 @@ def ai(
 
     try:
         exploded_df = _pd.json_normalize(results, max_level=0).fillna('').set_index(df.index)
+        if output_format_normalized == "columns" and renamed_fields:
+            exploded_df = exploded_df.rename(columns=renamed_fields)
 
         if output_format_normalized == "json_dictionary":
             output_column_name = target_columns[0] if target_columns and len(target_columns) == 1 else "output"
