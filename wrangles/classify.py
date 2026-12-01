@@ -2,10 +2,48 @@
 Functions to classify information.
 """
 from typing import Union as _Union
+import ast as _ast
+import json as _json
 import logging as _logging
 from . import config as _config
 from . import data as _data
 from . import batching as _batching
+
+
+def _mask_parameters(params):
+    """Use body masks for full paths and query masks for top-level categories."""
+    masks = {}
+    for field in ("mask_positive", "mask_negative"):
+        targets = params.pop(field, None)
+        if isinstance(targets, str):
+            targets = targets.strip()
+            if targets in ("", "None"):
+                continue
+            if targets.startswith(("[", "(", "{")):
+                try:
+                    targets = _json.loads(targets)
+                except _json.JSONDecodeError:
+                    try:
+                        targets = _ast.literal_eval(targets)
+                    except (ValueError, SyntaxError) as error:
+                        raise ValueError(f"{field} must contain category names or full paths") from error
+            else:
+                targets = [targets]
+        if targets is None:
+            continue
+        if not isinstance(targets, (list, tuple, set)) or not all(
+            isinstance(target, str) and target.strip() for target in targets
+        ):
+            raise ValueError(f"{field} must contain category names or full paths")
+        if targets:
+            masks[field] = list(targets)
+
+    if len(masks) > 1:
+        raise ValueError("Specify either mask_positive or mask_negative")
+    if any(">>" in target for targets in masks.values() for target in targets):
+        return masks
+    params.update({field: _json.dumps(targets) for field, targets in masks.items()})
+    return {}
 
 
 def classify(
@@ -19,6 +57,8 @@ def classify(
 
     :param input: A string or list of strings to be classified.
     :param model_id: The model to be used to predict the class.
+    :param mask_positive: Categories to include for models with leaf_masks_in_body enabled.
+    :param mask_negative: Categories to exclude for models with leaf_masks_in_body enabled.
     :return: A string or list of prediction corresponding to the input.
     """
     if isinstance(input, str): 
@@ -53,7 +93,12 @@ def classify(
         raise ValueError(f'Using {purpose} model_id {model_id} in a classify function.')
 
     _logging.info(f": Classifying input :: model_id :: {model_id}, record_count :: {len(json_data)}")
-    results = _batching.batch_api_calls(url, params, json_data, batch_size)
+    settings = model_properties.get("settings")
+    if isinstance(settings, dict) and settings.get("leaf_masks_in_body") is True:
+        mask_body = _mask_parameters(params)
+        results = _batching.batch_api_calls(url, params, json_data, batch_size, body_params=mask_body)
+    else:
+        results = _batching.batch_api_calls(url, params, json_data, batch_size)
 
     if isinstance(input, str):
         results = results[0]
