@@ -264,7 +264,8 @@ class TestClassify:
 
         def request(**kwargs):
             calls.append(kwargs)
-            body = kwargs['json']
+            body = kwargs.get('json')
+            assert isinstance(body, (list, dict)), 'Expected a JSON list or object in the classification request'
             descriptions = body['input'] if isinstance(body, dict) else body
             return SimpleNamespace(status_code=200, json=lambda: ['category'] * len(descriptions))
 
