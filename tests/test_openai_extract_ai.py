@@ -2575,6 +2575,62 @@ def test_declared_provider_parameters_reach_the_request_and_public_choice(extrac
     assert "max_output_tokens" not in json.dumps(choice)
 
 
+def test_extract_validates_and_sends_declared_tool_defaults(extraction_config, monkeypatch):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    web_tools = [{"type": "web_search"}]
+    run.setdefault("defaults", {}).update({
+        "max_output_tokens": 300,
+        "parameters": {"tools": web_tools, "tool_choice": "required"},
+    })
+    run["parameter_schema"] = {
+        "required": ["tools", "tool_choice"],
+        "properties": {"tools": {"type": "array"}, "tool_choice": {"enum": ["required", "none"]}},
+    }
+    save()
+    sent = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response())
+    arguments = {"output": {"length": {"type": "string"}}, "cache": False}
+    extract.ai("wrench 25mm", "key", **arguments)
+    extract.ai("wrench 25mm", "key", **arguments, tools=[], tool_choice="none")
+    with pytest.raises(ValueError, match=r"tool_choice \(enum\)"):
+        extract.ai("wrench 25mm", "key", **arguments, tool_choice="auto")
+    run["defaults"]["parameters"]["tool_choice"] = "auto"
+    save()
+    with pytest.raises(ValueError, match=r"tool_choice \(enum\)"):
+        api_config.load_snapshot()
+    assert [(p.get("tools"), p.get("tool_choice"), p["max_output_tokens"]) for p in sent] == [
+        (web_tools, "required", 300), ([], "none", 300),
+    ]
+
+
+def test_declared_text_option_respects_the_resolved_verbosity(extraction_config, monkeypatch):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run.setdefault("defaults", {})["parameters"] = {"text": {"verbosity": "low"}}
+    run["parameter_schema"] = {"properties": {"verbosity": {"enum": ["high"]}}}
+    save()
+    sent = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response())
+    arguments = {"output": {"length": {"type": "string"}}, "cache": False}
+    extract.ai("wrench 25mm", "key", **arguments)
+    extract.ai("wrench 25mm", "key", **arguments, verbosity="high")
+    assert "verbosity" not in sent[0]["text"]
+    assert sent[1]["text"]["verbosity"] == "high"
+
+
+@pytest.mark.parametrize("field", ["input", "messages", "prompt_cache_key"])
+def test_declared_provider_options_cannot_supply_extraction_request_fields(extraction_config, field):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run.setdefault("defaults", {})["parameters"] = {field: "replacement"}
+    save()
+    with pytest.raises(ValueError, match="structural field in defaults.parameters"):
+        api_config.load_snapshot()
+
+
 @pytest.mark.parametrize("option", ["max_output_tokens", "max_tokens", "max_completion_tokens"])
 def test_extract_validates_the_token_limit_sent_to_the_provider(extraction_config, monkeypatch, option):
     config, save = extraction_config
@@ -2626,6 +2682,8 @@ def test_extract_validates_chat_options_in_their_native_form(extraction_config, 
     chat["parameter_schema"]["required"] = ["max_completion_tokens"]
     chat["parameter_schema"]["properties"]["logit_bias"] = {"maxProperties": 1}
     chat["defaults"] = {"logit_bias": {"17": 1}}
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run.setdefault("defaults", {})["parameters"] = {"reasoning_effort": "low"}
     save()
     sent = []
     monkeypatch.setattr(extract._openai._requests, "post", lambda **kw:
@@ -2633,6 +2691,7 @@ def test_extract_validates_chat_options_in_their_native_form(extraction_config, 
     extract.ai("wrench 25mm", "key", output={"length": {"type": "string"}}, protocol="chat_completions",
                max_completion_tokens=300, logit_bias={"42": 2}, cache=False)
     assert len(sent) == 1
+    assert sent[0]["reasoning_effort"] == "low"
     assert sent[0]["max_completion_tokens"] == 300
     assert "max_output_tokens" not in sent[0]
     assert sent[0]["logit_bias"] == {"42": 2}

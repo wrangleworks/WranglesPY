@@ -28,6 +28,7 @@ EXTRACT = "extract.ai"
 EMBEDDINGS = "embeddings"
 EXTRACTION_CONTROLS = {"strict", "store", "default_concurrency", "request_timeout_seconds", "retries",
                        "cache", "reasoning", "reasoning_effort", "text", "web_search"}
+EXTRACTION_RESERVED_DEFAULTS = RESERVED | {"input", "messages", "prompt_cache_key", "parameters", "recipe_strict"}
 SEARCH = "search.ai_mode"
 TRANSLATE = "translate"
 TRANSLATE_PARAMETERS = {"source_language", "target_language"}
@@ -269,8 +270,8 @@ def _extraction_options(api, options):
     return options
 
 
-def _check_parameter_names(parameters, location="API parameters"):
-    if RESERVED.intersection(key.lower() for key in parameters):
+def _check_parameter_names(parameters, location="API parameters", reserved=RESERVED):
+    if reserved.intersection(key.lower() for key in parameters):
         raise ValueError(f"Reserved runtime, authentication or structural field in {location}.")
 
 
@@ -285,6 +286,11 @@ def _extraction_parameters(choice, model, settings, params, provenance, schemas)
             del values["store"]
     values.pop("verbosity", None)
     text = settings.get("text", {})
+    if choice.api == "responses":
+        # The Registry validates verbosity by its scalar name and other text options in their wire shape.
+        text_options = {key: value for key, value in text.items() if key != "verbosity"}
+        if text_options or "text" in params:
+            values["text"] = text_options
     if "verbosity" not in text:
         return values
     value = text["verbosity"]
@@ -336,8 +342,12 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
             values = ai_config._merge(_model_parameter_defaults(operation, values["parameters"]), values)
         if operation == EXTRACT:
             declared = values.get("parameters", {})
-            _check_parameter_names(declared, "defaults.parameters")
-            options = openai_responses.request_defaults(values, protocol=choice.api)
+            _check_parameter_names(declared, "defaults.parameters", EXTRACTION_RESERVED_DEFAULTS)
+            if choice.api == "chat_completions" and "reasoning_effort" in declared and "reasoning" not in values:
+                values = {**values, "reasoning": {"effort": declared["reasoning_effort"]}}
+            # Explicitly declared provider options are open-ended. Only legacy flat defaults use the allowlist.
+            options = {key: value for key, value in declared.items() if key not in EXTRACTION_CONTROLS}
+            options.update(openai_responses.request_defaults(values, protocol=choice.api))
             if "store" not in declared:
                 options.pop("store", None)  # The adapter handles this named control.
             values = {**values, "parameters": _extraction_options(choice.api, options)}

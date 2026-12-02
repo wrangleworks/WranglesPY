@@ -22,6 +22,10 @@ models and recipe outputs use the same compiler. An explicit `model` overrides t
 For each provider option, the call's value takes precedence over the configured default. On the Responses API,
 `max_tokens` and `max_completion_tokens` map to `max_output_tokens`. WranglesPY checks the resulting value
 against the applicable ExAPI Registry schemas before sending any rows.
+Use `defaults.parameters` for provider options such as `tools` and `tool_choice`.
+For example, setting `tools: [{type: web_search}]` and `tool_choice: required` there
+sends both fields on the Responses request. Keep Wrangles controls such as `request_timeout_seconds`
+and `retries` separate from provider options.
 
 When `threads` is omitted, the call uses
 `operations.extract.ai.actions.run.defaults.default_concurrency` from the ExAPI Registry.
