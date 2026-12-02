@@ -712,6 +712,77 @@
     },
     "wranglesxl": {
       "operations": {
+        "ai.decisions": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "systemone",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "model": "jev-1.13.0",
+                  "provider": "typesafe",
+                  "status": "active"
+                },
+                {
+                  "api": "decisions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_11",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_11_11",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "model": "microsoft-decision-1",
+                  "provider": "microsoft",
+                  "routed_via": {
+                    "api": "decisions",
+                    "provider": "openrouter"
+                  },
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "systemone",
+                "model": "jev-1.13.0",
+                "provider": "typesafe"
+              }
+            }
+          }
+        },
         "embeddings": {
           "actions": {
             "run": {
@@ -1097,12 +1168,184 @@
               }
             }
           }
+        },
+        "lookup.semantic": {
+          "actions": {
+            "edit": {
+              "choices": [
+                {
+                  "api": "embeddings",
+                  "defaults": {},
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "text-embedding-3-small",
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "embeddings",
+                "model": "text-embedding-3-small",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "notes": {
+          "actions": {
+            "summarize": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "reasoning": {
+                      "effort": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6.2-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6.2-sol",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "search.ai_mode": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "google_ai_mode",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "include_raw_response": false
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_27",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "gl": {
+                        "type": "string"
+                      },
+                      "hl": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "serpapi",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "google_ai_mode",
+                "provider": "serpapi"
+              }
+            }
+          }
+        },
+        "translate": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "translate",
+                  "defaults": {},
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_29",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    }
+                  },
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "source_language": {
+                        "type": "string"
+                      },
+                      "target_language": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "target_language"
+                    ],
+                    "type": "object"
+                  },
+                  "provider": "deepl",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "translate",
+                "provider": "deepl"
+              }
+            }
+          }
         }
       }
     }
   },
   "configuration": {
-    "revision": "a9072225b55795d38f40491064c5d228b155353a20bb66bcd2529c9a0ac2449c",
+    "revision": "fba0172ead75c9d8ade133d28f48fc64df25a7713ee27153ec15b9467c0faa2b",
     "source": "packaged",
     "version": 5
   },

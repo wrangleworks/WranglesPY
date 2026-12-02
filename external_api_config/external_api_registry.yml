@@ -460,8 +460,8 @@ operations:
           - provider: deepl
             api: translate
             credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
-  # Backend services own these actions. A deployment can bind a caller and
-  # declare its verified public key_id on the matching compatible API.
+  # XL initiates these actions. The backend supplies the service credential.
+  # A deployment can declare its verified public key_id on the matching API.
   lookup.semantic:
     actions:
       edit:
@@ -580,6 +580,26 @@ callers:
             default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
   wranglesxl:
     operations:
+      ai.decisions:
+        actions:
+          run:
+            default_selection: {provider: typesafe, api: systemone, model: jev-1.13.0}
+      search.ai_mode:
+        actions:
+          run:
+            default_selection: {provider: serpapi, api: google_ai_mode}
+      translate:
+        actions:
+          run:
+            default_selection: {provider: deepl, api: translate}
+      lookup.semantic:
+        actions:
+          edit:
+            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
+      notes:
+        actions:
+          summarize:
+            default_selection: {provider: openai, api: responses, model: gpt-6.2-sol}
       extract.ai:
         actions:
           run: &xl_extraction

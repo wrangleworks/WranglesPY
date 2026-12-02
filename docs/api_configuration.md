@@ -27,16 +27,18 @@ Each immutable export uses the filename `external_api_catalog.json` in a subdire
 
 ## Caller Selections
 
-The packaged ExAPI Registry uses `wranglespy` for the `PY` caller. In v5 of the ExAPI Registry and ExAPI Catalog, read the default at `callers.wranglespy.operations.<operation>.actions.run.default_selection`. The operation’s `compatible_apis` lists implemented interfaces. A model declares its direct APIs or its route through an intermediary.
+The caller is the product where the action starts. Each external API operation that someone initiates in XL belongs under `callers.wranglesxl.operations`. This includes stock wrangles, Notes and steps in an XL-started recipe, even when a backend makes the provider request or the provider is fixed. A direct Python call uses `wranglespy`. Read each default at `callers.<caller>.operations.<operation>.actions.<action>.default_selection`. The shared operation defines its `compatible_apis`. A model declares its direct APIs or its route through an intermediary.
 
-| Action \* Operation (wrangle) | Default selection | Request |
-| --- | --- | --- |
-| `run` \* `ai.decisions` (alias: `ai.answers`) | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
-| `run` \* `search.ai_mode` | `serpapi / google_ai_mode` | GET the configured search endpoint with the API's `engine=google_ai_mode`, the operation's `output=md` and the input query. The separate `serpapi / google` API identifies classic search. AI Mode has no model selection. |
-| `run` \* `translate` | `deepl / translate` | POST through `/wrangles/translate` with the selected provider and API. `target_language` is a required request kwarg and `source_language` is optional. Both are strings. Wrangles-Translate validates language codes and calls DeepL. [Service contract](https://github.com/wrangleworks/Wrangles-Translate/pull/20) |
-| `run` \* `extract.ai` | `openai / responses / gpt-6-luna` | A Python IDE and a recipe use the same model and reasoning precedence. The packaged selection uses Responses. Chat Completions is retired. |
-| `edit` \* `extract.ai` | `openai / responses / gpt-6-luna` | The XL editor can read the Luna and Terra choices, their tuning and the required replacement for saved Sol definitions. Saving the definition makes no inference request. |
-| `run` \* `create.embeddings` | `openai / embeddings / text-embedding-3-small` | The `embeddings` operation lists OpenAI small and large, plus Jina with its task options. A saved semantic index retains its original vector contract. |
+| Action \* Operation (wrangle) | Callers | Default selection | Request |
+| --- | --- | --- | --- |
+| `run` \* `ai.decisions` (alias: `ai.answers`) | PY, XL | `typesafe / systemone / jev-1.13.0` | POST to TypeSafe System One with the model, state and questions. An explicit `provider: microsoft` follows the model's `routed_via` to OpenRouter Decisions and sends `model: microsoft/microsoft-decision-1` with the OpenRouter key. Wrangles applies `decimals` to the returned values. |
+| `run` \* `search.ai_mode` | PY, XL | `serpapi / google_ai_mode` | GET the configured search endpoint with the API's `engine=google_ai_mode`, the operation's `output=md` and the input query. The separate `serpapi / google` API identifies classic search. AI Mode has no model selection. |
+| `run` \* `translate` | PY, XL | `deepl / translate` | POST through `/wrangles/translate` with the selected provider and API. `target_language` is a required request kwarg and `source_language` is optional. Both are strings. Wrangles-Translate validates language codes and calls DeepL. [Service contract](https://github.com/wrangleworks/Wrangles-Translate/pull/20) |
+| `run` \* `extract.ai` | PY, XL | `openai / responses / gpt-6-luna` | A Python IDE and a recipe use the same model and reasoning precedence. The packaged selection uses Responses. Chat Completions is retired. |
+| `edit` \* `extract.ai` | XL | `openai / responses / gpt-6-luna` | The XL editor can read the Luna and Terra choices, their tuning and the required replacement for saved Sol definitions. Saving the definition makes no inference request. |
+| `run` \* `create.embeddings` | PY, XL | `openai / embeddings / text-embedding-3-small` | The `embeddings` operation lists OpenAI small and large, plus Jina with its task options. A saved semantic index retains its original vector contract. |
+| `edit` \* `lookup.semantic` | XL | `openai / embeddings / text-embedding-3-small` | Lookup-DIY builds or rebuilds the semantic index. Later queries use the index's embedding settings. |
+| `summarize` \* Notes | XL | `openai / responses / gpt-6.2-sol` | XL sends recipe, wrangle or version-change content to `POST /notes`. The `notes` operation selects Sol with `low` reasoning for all three. |
 
 Copy the packaged YAML to create a complete v5 replacement and set `WRANGLES_AI_CONFIG` to its path. Each choice combines defaults from its API, model and model-specific protocol, operation/action, and caller/action in that order. Explicit call values apply last, including `false` and `0`. Nested mappings merge by key and lists replace their predecessors. A missing caller/action is unavailable. The loader accepts only schema v5. Migrate a service’s replacement file before deploying a package with a new schema.
 
@@ -90,7 +92,7 @@ The field records policy. The inventory records the observed deployment and any 
 
 ### Backend Actions and Fixed Key IDs
 
-The ExAPI Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged PY ExAPI Catalog lists five `run` operations. The Notes binding uses `gpt-6.2-sol` with `low` reasoning. The saved Notes Writer caller update is tracked in [#1206](https://github.com/wrangleworks/WranglesPY/issues/1206). The backend bindings restrict their `models` list to the choices each service implements. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
+The packaged XL ExAPI Catalog exposes the lookup trainer and Notes Writer selections in the table above. Their shared operation bindings restrict `models` to the choices each service implements. Lookup-DIY builds the index. API-Core invokes the saved Notes Writer, whose own model settings still need to adopt the XL `summarize` policy. [Notes Writer adoption](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
 For example, the following entries belong in a complete v5 replacement for an environment that has verified its lookup trainer’s public OpenAI key ID. The example ID is synthetic.
 
@@ -102,15 +104,9 @@ operations:
         compatible_apis:
           - provider: openai
             api: embeddings
+            models: [text-embedding-3-small]
             credential_sources: {service: aws_secrets_manager}
             key_id: key_example_dev
-callers:
-  wranglespy:
-    operations:
-      lookup.semantic:
-        actions:
-          edit:
-            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
 ```
 
 The ExAPI Catalog puts `"key_id": "key_example_dev"` on the matching entry in `edit.choices`. For a routed model, the binding follows the intermediary providing the API. `key_id` is read-only billing metadata. Before declaring it, the owning service verifies that the deployment consistently uses that key for the choice and that the provider bills its public ID. A binding that also accepts a customer key must omit it. [Operation inventory](api_operation_inventory.md#semantic-lookup-classify-and-map-headings)
@@ -133,7 +129,7 @@ The executable Wrangles Registry owns operation identities and aliases. A produc
 
 1. Identify the caller (`XL`, `PY` or `Web`), operation and action. A recipe started in XL retains its XL origin through Lambda, workers, batches and nested calls. Carry origin in bounded run context outside editable variables, saved Settings and provider kwargs. Exclude correlation IDs from result-cache keys, and retain cache isolation for settings that change results. Authentication establishes the principal separately. [Caller values and ExAPI Registry IDs](api_operation_inventory.md#caller)
 2. Select the applicable provider, API and optional model. For extraction, explicit call settings take precedence over saved settings, followed by the resolved configuration and then provider behavior for omitted settings. Resolve tuning against the **selected** choice. Preserve explicit `false` and `0`, and leave the saved definition intact.
-3. Use `run` to apply a wrangle, `edit` to create or change a saved definition or its data, and `summarize` to generate Notes. For `lookup.semantic`, building the saved index is an `edit` and querying it is a `run`. The Notes Writer delegates inference to `run` \* `extract.ai` under the application’s resolved policy. Saving the returned Notes is an `edit`. An independent step in a nested recipe resolves its own operation with the original caller. [Action values and pilot keys](api_operation_inventory.md#service-and-action)
+3. Use `run` to apply a wrangle, `edit` to create or change a saved definition or its data, and `summarize` to generate Notes. For `lookup.semantic`, building the saved index is an `edit` and querying it is a `run`. The Notes Writer uses `extract.ai` internally. The provider selection for that work belongs to `summarize` \* Notes. Saving the returned text writes metadata. A separate `extract.ai` step in an XL-started recipe uses XL’s own `run` \* `extract.ai` selection. [Action values and pilot keys](api_operation_inventory.md#service-and-action)
 4. Apply defaults explicitly. Define API/model parameter constraints with JSON Schema Draft 2020-12 in YAML and validate with Python `jsonschema`. Schema `default` is an annotation. Applicable constraints all hold, including when an adapter accepts extra kwargs. Validate partial defaults separately from complete invocation inputs. Preserve the adapter's existing error or warning behavior unless the operation's migration explicitly changes it.
 
 ### Worked Cases

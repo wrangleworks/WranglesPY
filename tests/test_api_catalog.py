@@ -1,4 +1,4 @@
-"""Credential-free catalog, resolution and HTTP contracts for the Python pilot."""
+"""Credential-free ExAPI Catalog, caller resolution and HTTP contracts."""
 
 from hashlib import sha256
 from importlib.metadata import version
@@ -27,12 +27,20 @@ MICROSOFT = {"provider": "microsoft", "api": "decisions", "model": "microsoft-de
 JEV = {"provider": "typesafe", "api": "systemone", "model": "jev-1.13.0"}
 AI_MODE = {"provider": "serpapi", "api": "google_ai_mode"}
 DEEPL = {"provider": "deepl", "api": "translate"}
+LOOKUP_EMBEDDING = {"provider": "openai", "api": "embeddings", "model": "text-embedding-3-small"}
+NOTES_WRITER = {"provider": "openai", "api": "responses", "model": "gpt-6.2-sol"}
 QUESTIONS = {"fit": {"type": "choose", "instructions": "Which part?",
                      "criteria": {"belt": "A belt", "pump": "A pump"}}}
 
 
-def action(config, operation):
-    return config["callers"]["wranglespy"]["operations"][operation]["actions"][ACTION]
+def action(config, operation, caller="wranglespy"):
+    return config["callers"][caller]["operations"][operation]["actions"][ACTION]
+
+
+@pytest.fixture(params=["wranglespy", "wranglesxl"])
+def caller(request):
+    with api_config.caller_context(request.param):
+        yield request.param
 
 
 @pytest.fixture(autouse=True)
@@ -100,9 +108,9 @@ def network(monkeypatch):
     return calls
 
 
-def test_translate_catalog_matches_python_and_recipe_gateway_requests(monkeypatch):
+def test_translate_catalog_matches_python_and_recipe_gateway_requests(monkeypatch, caller):
     snapshot = api_config.load_snapshot()
-    cell = action(api_config.export_catalog(snapshot), TRANSLATE)
+    cell = action(api_config.export_catalog(snapshot), TRANSLATE, caller)
     schema = {"type": "object", "required": ["target_language"], "additionalProperties": False,
               "properties": {"target_language": {"type": "string"}, "source_language": {"type": "string"}}}
     assert snapshot.config["providers"]["deepl"]["apis"]["translate"]["parameter_schema"] == schema
@@ -162,10 +170,10 @@ def test_translate_keeps_endpoints_and_credentials_with_the_service(replace):
         wrangles.translate("Hello", target_language="DE")
 
 
-def test_packaged_decision_choices_match_post_and_output(network):
+def test_packaged_decision_choices_match_post_and_output(network, caller):
     catalog = api_config.export_catalog()
     assert catalog["schema_version"] == catalog["configuration"]["version"] == 5
-    cell = action(catalog, DECISIONS)
+    cell = action(catalog, DECISIONS, caller)
     assert cell["default_selection"] == JEV
     assert [c["provider"] for c in cell["choices"]] == ["typesafe", "microsoft"]
     assert cell["choices"][1]["routed_via"] == {"provider": "openrouter", "api": "decisions"}
@@ -218,14 +226,14 @@ def test_replacement_changes_default_route_alternative_settings_and_alias_cache(
 
 
 @pytest.mark.parametrize("replacement", [False, True])
-def test_search_cell_matches_direct_and_recipe_get(replacement, replace, network):
+def test_search_cell_matches_direct_and_recipe_get(replacement, replace, network, caller):
     if replacement:
         config = api_config.load_snapshot().config
         endpoint = config["providers"]["serpapi"]["apis"]["google_ai_mode"]
         endpoint.update(endpoint="https://search.example/custom", defaults={"parameters": {"language": "fr"}})
-        action(config, SEARCH)["defaults"] = {"include_raw_response": True, "default_concurrency": 1}
+        action(config, SEARCH, caller)["defaults"] = {"include_raw_response": True, "default_concurrency": 1}
         replace(config)
-    cell = action(api_config.export_catalog(), SEARCH)
+    cell = action(api_config.export_catalog(), SEARCH, caller)
     assert cell["default_selection"] == AI_MODE
     item, = cell["choices"]
     assert "model" not in item
@@ -331,8 +339,7 @@ def test_complete_replacement_and_cli_revision_paths(replace, tmp_path, monkeypa
     assert collision.value.code != 0 and target.read_text(encoding="utf-8") == "prior artifact"
     with pytest.raises(ValueError, match="No API selection"):
         wrangles.search.ai_mode("query")
-    with pytest.raises(ValueError, match="No API selection"):
-        api_config.resolve(DECISIONS, caller="wranglesxl")
+    assert api_config.resolve(SEARCH, caller="wranglesxl").choice.selection() == AI_MODE
 
 
 def test_cli_refreshes_packaged_catalog_and_keeps_replacements_separate(replace, tmp_path, monkeypatch, capsys):
@@ -376,19 +383,34 @@ def test_snapshot_cannot_be_changed_through_returned_values():
         api_config.resolve(DECISIONS, provider="microsoft", api="systemone")
 
 
+def test_packaged_service_actions_have_xl_defaults():
+    snapshot = api_config.load_snapshot()
+    packaged = api_config.export_catalog(snapshot)["callers"]
+    py_operations = packaged["wranglespy"]["operations"]
+    assert set(py_operations) == {DECISIONS, SEARCH, TRANSLATE, "extract.ai", "embeddings"}
+    assert all(set(operation["actions"]) == {"run"} for operation in py_operations.values())
+    assert "key_id" not in json.dumps(packaged)
+    xl_operations = packaged["wranglesxl"]["operations"]
+    for op, name, selection in (("lookup.semantic", "edit", LOOKUP_EMBEDDING), ("notes", "summarize", NOTES_WRITER)):
+        actions = xl_operations[op]["actions"]
+        assert set(actions) == {name}
+        assert actions[name]["default_selection"] == selection
+        choice, = actions[name]["choices"]
+        assert choice["model"] == selection["model"]
+        resolved = api_config.resolve(op, caller="wranglesxl", action=name, snapshot=snapshot)
+        assert resolved.choice.selection() == selection
+    summary = xl_operations["notes"]["actions"]["summarize"]
+    notes = api_config.resolve("notes", caller="wranglesxl", action="summarize", snapshot=snapshot)
+    assert notes.defaults["reasoning"] == summary["choices"][0]["defaults"]["reasoning"] == {"effort": "low"}
+
+
 def test_service_actions_export_only_verified_bindings_for_the_selected_environment(tmp_path):
     snapshot = api_config.load_snapshot()
-    packaged = api_config.export_catalog(snapshot)["callers"]["wranglespy"]["operations"]
-    assert set(packaged) == {DECISIONS, SEARCH, TRANSLATE, "extract.ai", "embeddings"}
-    assert all(set(operation["actions"]) == {"run"} for operation in packaged.values())
-    assert "key_id" not in json.dumps(packaged)
-    lookup = {"provider": "openai", "api": "embeddings", "model": "text-embedding-3-small"}
-    notes = {"provider": "openai", "api": "responses", "model": "gpt-6.2-sol"}
     for environment in ("dev", "prod"):
         config = snapshot.config
         callers = config["callers"]["wranglespy"]["operations"]
-        callers["lookup.semantic"] = {"actions": {"edit": {"default_selection": lookup}}}
-        callers["notes"] = {"actions": {"summarize": {"default_selection": notes}}}
+        callers["lookup.semantic"] = {"actions": {"edit": {"default_selection": LOOKUP_EMBEDDING}}}
+        callers["notes"] = {"actions": {"summarize": {"default_selection": NOTES_WRITER}}}
         key_id = "key_example_" + environment
         config["operations"]["lookup.semantic"]["actions"]["edit"]["compatible_apis"][0]["key_id"] = key_id
         path = tmp_path / (environment + ".yml")
@@ -397,19 +419,21 @@ def test_service_actions_export_only_verified_bindings_for_the_selected_environm
         catalog = api_config.export_catalog(deployed)
         operations = catalog["callers"]["wranglespy"]["operations"]
         edited = operations["lookup.semantic"]["actions"]["edit"]
-        assert edited["default_selection"] == lookup
+        assert edited["default_selection"] == LOOKUP_EMBEDDING
         item, = edited["choices"]
         assert item["lifecycle"]["model"]["status"] == "active"
         assert {key: value for key, value in item.items() if key != "lifecycle"} == {
-            **lookup, "status": "active", "defaults": {}, "key_id": key_id,
+            **LOOKUP_EMBEDDING, "status": "active", "defaults": {}, "key_id": key_id,
         }
         summary = operations["notes"]["actions"]["summarize"]
-        assert summary["default_selection"] == notes
+        assert summary["default_selection"] == NOTES_WRITER
         assert summary["choices"][0]["defaults"]["reasoning"] == {"effort": "low"}
         assert "key_id" not in summary["choices"][0]
-        assert json.dumps(catalog).count(key_id) == 1
+        for view in catalog["callers"].values():
+            assert view["operations"]["lookup.semantic"]["actions"]["edit"] == edited
+            assert json.dumps(view).count(key_id) == 1
         assert deployed.revision == sha256(path.read_bytes()).hexdigest()
-        for op, name, selection in (("lookup.semantic", "edit", lookup), ("notes", "summarize", notes)):
+        for op, name, selection in (("lookup.semantic", "edit", LOOKUP_EMBEDDING), ("notes", "summarize", NOTES_WRITER)):
             resolved = api_config.resolve(op, action=name, snapshot=deployed)
             assert resolved.choice.selection() == selection
             assert "key_id" not in resolved.parameters and "key_id" not in resolved.defaults
@@ -452,6 +476,7 @@ def test_reject_invalid_credential_sources(replace, operation, sources):
 
 def test_service_owned_action_rejects_customer_key_without_caller_selection(replace):
     config = api_config.load_snapshot().config
+    del config["callers"]["wranglesxl"]["operations"]["notes"]
     binding = config["operations"]["notes"]["actions"]["summarize"]["compatible_apis"][0]
     binding["credential_sources"]["customer"] = "wrangles_secrets"
     replace(config)
@@ -508,6 +533,7 @@ def test_key_id_is_metadata_only_on_the_matching_transport_choice(replace, netwo
                                     "OPENAI_API_KEY", "arn:aws:secretsmanager:example"])
 def test_reject_invalid_public_key_id_even_for_unassigned_actions(replace, bad_id):
     config = api_config.load_snapshot().config
+    del config["callers"]["wranglesxl"]["operations"]["lookup.semantic"]
     binding = config["operations"]["lookup.semantic"]["actions"]["edit"]["compatible_apis"][0]
     binding["key_id"] = bad_id
     replace(config)
@@ -779,8 +805,11 @@ def test_process_wrangles_use_the_originating_callers_model(tmp_path, wrangle, o
 
 
 @pytest.mark.parametrize(("connector", "use_processes"), [("concurrent", True), ("matrix", True), ("matrix", False)])
-def test_connector_workers_honor_missing_xl_action(connector, use_processes):
-    step = {"custom.worker_model": {"registry_file": str(ai_config.config_path()), "operation": DECISIONS}}
+def test_connector_workers_honor_missing_xl_action(connector, use_processes, replace):
+    config = api_config.load_snapshot().config
+    del config["callers"]["wranglesxl"]["operations"][DECISIONS]
+    registry = replace(config)
+    step = {"custom.worker_model": {"registry_file": str(registry), "operation": DECISIONS}}
     run = getattr(wrangles.connectors, connector).run
     variables = {"applied_permission_group": [None] if connector == "matrix" else None}
 

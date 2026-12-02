@@ -381,7 +381,6 @@ def test_replacement_uses_its_own_models(monkeypatch, tmp_path):
     config = ai_config.load()
     models = config["providers"]["openai"]["models"]
     models["replacement"] = models.pop("gpt-6-luna")
-    config["operations"]["notes"]["actions"]["summarize"]["compatible_apis"][0]["models"] = ["replacement"]
     for caller in config["callers"].values():
         for action in caller["operations"]["extract.ai"]["actions"].values():
             action["default_selection"]["model"] = "replacement"
