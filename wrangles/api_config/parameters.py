@@ -99,6 +99,17 @@ def model_enums(entry):
     return values
 
 
+def has_verbosity_policy(model, schema):
+    """Identify models with a verbosity rule or a GPT-5 fallback. Each value still needs validation."""
+    if (model or "").strip().lower().startswith("gpt-5"):
+        return True
+    return any(
+        (isinstance(clause, dict) and "verbosity" in clause.get("properties", {}))
+        or _property_schema(clause, "verbosity") is not True
+        for clause in _clauses(schema)
+    )
+
+
 def check_schema(schema):
     try:
         Draft202012Validator.check_schema(schema)
@@ -152,9 +163,12 @@ _DefaultsValidator = validators.extend(Draft202012Validator, {
 })
 
 
+def parameter_validator(schema, *, partial=False):
+    return (_DefaultsValidator if partial else Draft202012Validator)(schema, registry=Registry())
+
+
 def validate_parameters(schema, values, *, partial=False):
-    validator = (_DefaultsValidator if partial else Draft202012Validator)(schema, registry=Registry())
-    for error in validator.iter_errors(values):
+    for error in parameter_validator(schema, partial=partial).iter_errors(values):
         path = ".".join(str(part) for part in error.absolute_path) or "parameters"
         raise ValueError(f"Invalid API parameters at {path} ({error.validator}).")
 

@@ -53,8 +53,7 @@ def _public_choice(config, operation, choice, cell, policy):
         if "reasoning" in public_fields:
             item["defaults"]["reasoning"] = {"effort": resolved.defaults["reasoning"]["effort"]}
         verbosity = resolved.defaults.get("text", {}).get("verbosity")
-        if ("verbosity" in public_fields and verbosity is not None
-                and ai_config._supports_verbosity(choice.model, resolved.supported_values, verbosity)):
+        if "verbosity" in public_fields and verbosity is not None:
             item["defaults"]["text"] = {"verbosity": verbosity}
     if operation == EMBEDDINGS and "task" in public_fields and "task" in resolved.defaults:
         item["defaults"]["task"] = resolved.defaults["task"]

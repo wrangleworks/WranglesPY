@@ -402,7 +402,7 @@ def supports_verbosity(model: str, verbosity: str) -> bool:
     """
     Return whether a model supports the requested text verbosity.
     """
-    return _ai_config._supports_verbosity(model, _ai_config.model_supported_values(model), verbosity)
+    return _ai_config.model_supports_verbosity(model, verbosity)
 
 
 def supports_low_verbosity(model: str) -> bool:

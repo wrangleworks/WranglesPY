@@ -9,7 +9,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .. import ai_config
-from .parameters import BINDING_METADATA, RESERVED, check_schema, model_enums, validate_parameters
+from .parameters import (
+    BINDING_METADATA, RESERVED, check_schema, has_verbosity_policy, model_enums,
+    parameter_validator, validate_parameters,
+)
 from .structure import INTERFACES, validate_structure
 
 
@@ -81,6 +84,14 @@ class Resolution:
     schemas: list
     api_config: dict
     supported_values: dict
+    _has_verbosity_policy: bool
+
+    def supports_verbosity(self, value, *, partial=False):
+        """Check the actual value against the selected API, model, operation and caller."""
+        parameters = {**self.parameters, "verbosity": value}
+        return self._has_verbosity_policy and all(
+            parameter_validator(schema, partial=partial).is_valid(parameters) for schema in self.schemas
+        )
 
 
 def load_snapshot(path=None):
@@ -265,7 +276,7 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         fallback = {"reasoning": {"effort": "none"}, "strict": True, "store": True,
                     "default_concurrency": 32, "request_timeout_seconds": 12, "retries": 1,
                     "cache": {"enabled": True}}
-        if choice.api == "responses" and ai_config._supports_verbosity(choice.model, supported, "low"):
+        if choice.api == "responses":
             fallback["text"] = {"verbosity": "low"}
         _apply(settings, fallback, provenance, "runtime")
     for source, layer in (("api", api), ("model", model), ("operation", policy), ("caller", cell)):
@@ -328,8 +339,18 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         provenance[f"fixed_query.{key}"] = "operation" if key in policy.get("fixed_query", {}) else "api"
     if choice.request_model:
         provenance["request_model"] = "routed_via" if choice.provider != choice.transport else "model"
-    return Resolution(choice, api["endpoint"], fixed, settings, params, provenance, deepcopy(schemas),
-                      deepcopy(api), deepcopy(supported))
+    resolved = Resolution(
+        choice, api["endpoint"], fixed, settings, params, provenance, deepcopy(schemas), deepcopy(api),
+        deepcopy(supported), operation == EXTRACT and has_verbosity_policy(choice.model, model.get("parameter_schema", {})),
+    )
+    text = settings.get("text", {})
+    if operation == EXTRACT and "verbosity" in text and not resolved.supports_verbosity(text["verbosity"], partial=partial):
+        del text["verbosity"]
+        del provenance["text.verbosity"]
+        if not text:
+            del settings["text"]
+            del provenance["text"]
+    return resolved
 
 
 def resolve(operation, *, caller=None, action=ACTION, provider=None, api=None,

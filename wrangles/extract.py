@@ -427,7 +427,7 @@ def ai(
         if web_search:
             _enable_responses_web_search(payload)
         payload["reasoning"] = policy["reasoning"]
-        if configured_verbosity is not None and _ai_config._supports_verbosity(model, resolved.supported_values, configured_verbosity):
+        if configured_verbosity is not None and resolved.supports_verbosity(configured_verbosity):
             payload["text"]["verbosity"] = configured_verbosity
         elif verbosity is not None or "verbosity" in explicit_text:
             _LOG.warning(
@@ -533,7 +533,7 @@ def ai(
         else policy.get("text", {}).get("verbosity")
     )
     if configured_verbosity is not None:
-        if _ai_config._supports_verbosity(model, resolved.supported_values, configured_verbosity):
+        if resolved.supports_verbosity(configured_verbosity):
             kwargs["verbosity"] = configured_verbosity
         else:
             _LOG.warning(

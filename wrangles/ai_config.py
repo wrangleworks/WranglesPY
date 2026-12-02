@@ -321,11 +321,13 @@ def model_supported_values(model: str, provider: str = "openai") -> dict:
     return model_enums(_model_entry(_config(), provider, model))
 
 
-def _supports_verbosity(model, supported, verbosity):
-    allowed = supported.get("text.verbosity")
-    if allowed is not None:
-        return verbosity in allowed
-    return (model or "").strip().lower().startswith("gpt-5")
+def model_supports_verbosity(model: str, verbosity: str) -> bool:
+    """Check one Responses verbosity value against the model's Registry schema."""
+    from .api_config.parameters import has_verbosity_policy, parameter_validator
+    schema = _model_entry(_config(), "openai", model or "").get("parameter_schema", {})
+    return has_verbosity_policy(model, schema) and parameter_validator(schema, partial=True).is_valid(
+        {"verbosity": verbosity}
+    )
 
 
 def warn_if_deprecated(model: str, provider: str = "openai") -> None:

@@ -106,8 +106,10 @@ Explicit reasoning takes precedence over saved reasoning, which takes precedence
 over configured reasoning. Extraction defaults to `none` for every model,
 including unlisted and future models. Reasoning is always sent to the provider;
 unsupported settings produce a provider error instead of silently applying the
-provider default. Declared verbosity enums are checked against the requested
-value; unsupported verbosity values are warned about and omitted.
+provider default. Extraction checks verbosity against the API, model, operation and
+caller parameter schemas. If a rule excludes `low`, both the ExAPI Catalog
+and the default request omit the `low` fallback. A configured or explicit
+`medium` still applies when the schemas allow it.
 Saved `ReasoningEffort` accepts a string, including extended efforts such as `high`. The XL editor limits new explicit choices to its supported `none` and `low`. Extraction reads the first populated saved model setting in this order: `GPTModel`, `AIModel`, `model`, `GPTModelName`.
 
 The config loader rejects malformed declarations, conflicting default roles,

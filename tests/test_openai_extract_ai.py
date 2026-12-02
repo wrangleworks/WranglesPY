@@ -2505,7 +2505,9 @@ def test_declared_provider_parameters_reach_the_request_and_public_choice(extrac
         "properties": {"verbosity": {"enum": ["low", "medium", "high"]}},
         "allOf": [{"properties": {"reasoning": True}, "additionalProperties": {"const": "medium"}}],
     }, ["medium"]),
-], ids=["forbidden", "intersected", "closed", "additional-schema"])
+    ({"properties": {"verbosity": {"not": {"const": "low"}}}}, ["medium", "high"]),
+    ({"properties": {"verbosity": {"pattern": "^(medium|high)$"}}}, ["medium", "high"]),
+], ids=["forbidden", "intersected", "closed", "additional-schema", "excluded-low", "pattern"])
 def test_model_verbosity_matches_catalog_and_request(extraction_config, monkeypatch, schema, allowed):
     from jsonschema import Draft202012Validator
 
@@ -2523,14 +2525,44 @@ def test_model_verbosity_matches_catalog_and_request(extraction_config, monkeypa
     choice = next(c for c in choices if c["api"] == "responses" and c["model"] == "gpt-5.4-mini")
     validator = Draft202012Validator(choice["parameter_schema"])
     assert [v for v in ("low", "medium", "high") if validator.is_valid({"verbosity": v})] == allowed
+    assert not extract._openai_responses.supports_low_verbosity(choice["model"])
 
-    for verbosity in (None, "medium"):
+    for verbosity in (None, "low", "medium"):
         extract.ai("wrench 25mm", "key", model=choice["model"], verbosity=verbosity,
                    output={"length": {"type": "string"}}, cache=False)
-    default_request, explicit_request = sent
-    assert "verbosity" not in default_request["text"]
+    default_request, low_request, explicit_request = sent
     assert "verbosity" not in choice["defaults"].get("text", {})
+    assert "verbosity" not in default_request["text"]
+    assert "verbosity" not in low_request["text"]
     if "medium" in allowed:
         assert explicit_request["text"]["verbosity"] == "medium"
     else:
         assert "verbosity" not in explicit_request["text"]
+
+
+@pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
+def test_caller_verbosity_rule_overrides_model_default(extraction_config, monkeypatch, protocol):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run["parameter_schema"] = {"properties": {"verbosity": {"not": {"const": "low"}}}}
+    save()
+
+    operations = api_config.export_catalog()["callers"]["wranglespy"]["operations"]
+    choices = operations["extract.ai"]["actions"]["run"]["choices"]
+    choice = next(item for item in choices if item["api"] == protocol and item["model"] == "gpt-6-luna")
+    resolved = api_config.resolve("extract.ai", model=choice["model"], api=protocol)
+    assert "verbosity" not in resolved.defaults.get("text", {})
+    assert "text.verbosity" not in resolved.provenance
+    assert "verbosity" not in choice["defaults"].get("text", {})
+
+    transport = extract._openai_responses if protocol == "responses" else extract._openai
+    sent = []
+    monkeypatch.setattr(transport._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response(protocol))
+    for verbosity in (None, "low", "medium"):
+        extract.ai("wrench 25mm", "key", model=choice["model"], protocol=protocol, verbosity=verbosity,
+                   output={"length": {"type": "string"}}, cache=False)
+    default, low, medium = (request["text"] if protocol == "responses" else request for request in sent)
+    assert "verbosity" not in default
+    assert "verbosity" not in low
+    assert medium["verbosity"] == "medium"
