@@ -122,6 +122,11 @@ def test_extract_ai_recipe_array_without_items_accepts_scalar_values(monkeypatch
     ("3.141 is pi, 2.718 is e", None, ""),
 ], ids=["integer-array", "no-integer-evidence"])
 def test_saved_integer_array_schema_and_recipe_column(monkeypatch, source, provider_value, expected_cell):
+    def unexpected_connection(*args, **kwargs):
+        pytest.fail("The saved integer-array test attempted a network connection")
+
+    monkeypatch.setattr("socket.socket.connect", unexpected_connection)
+    monkeypatch.setenv("WRANGLES_AI_CONFIG", str(ai_config._PACKAGED_CONFIG))
     saved = {"Columns": ["Find", "Type", "Items"], "Data": [["Numbers", "array", "integer"]]}
     monkeypatch.setattr(extract._data, "model_content", lambda model_id: saved)
     requests_sent = []
@@ -132,7 +137,7 @@ def test_saved_integer_array_schema_and_recipe_column(monkeypatch, source, provi
 
     monkeypatch.setattr(extract._openai_responses._requests, "post", post)
     frame = recipe.run(
-        {"wrangles": [{"extract.ai": {"model_id": "saved-integer-array", "api_key": "offline"}}]},
+        {"wrangles": [{"extract.ai": {"model_id": "saved-integer-array", "api_key": "offline", "cache": False}}]},
         dataframe=pd.DataFrame({"data": [source]}),
         variables={"applied_permission_group": None},
     )
@@ -141,7 +146,10 @@ def test_saved_integer_array_schema_and_recipe_column(monkeypatch, source, provi
     assert "Numbers" in schema["required"]
     assert set(schema["properties"]["Numbers"]["type"]) == {"array", "null"}
     assert schema["properties"]["Numbers"]["items"] == {"type": "integer"}
-    assert frame.at[0, "Numbers"] == expected_cell
+    cell = frame.at[0, "Numbers"]
+    assert cell == expected_cell
+    if isinstance(expected_cell, list):
+        assert all(type(value) is int for value in cell)
 
 
 @pytest.mark.parametrize("store", [None, False, True])

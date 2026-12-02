@@ -4298,23 +4298,6 @@ class TestExtractAI:
             ('square' in df['Shapes'].values or 'circle' in df['Shapes'].values or 'diamond' in df['Shapes'].values)
         )
 
-    def test_model_id_additional_properties(self, saved_extract_schema_model):
-        """The saved Items column defines an array of integers."""
-        df = wrangles.recipe.run(
-            """
-            wrangles:
-            - extract.ai:
-                model_id: d7c8270d-f15a-4c9c
-                api_key: ${OPENAI_API_KEY}
-                retries: 2
-            """,
-            dataframe=pd.DataFrame({"data": ["The whole numbers are 3 and 2."]})
-        )
-        numbers = df.at[0, "Numbers"]
-        assert isinstance(numbers, list), f"Expected Numbers to be a list, got {numbers!r}"
-        assert all(type(number) is int for number in numbers), numbers
-        assert sorted(numbers) == [2, 3]
-
     def test_model_id_named_output_single_column(self, saved_extract_schema_model):
         """
         Test using a predefined model that specifies
