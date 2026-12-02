@@ -309,6 +309,60 @@ def test_embeddings_model_dimensions_default_and_explicit_override(configured_ai
     assert [call["json"]["dimensions"] for call in embedding_transport] == [3, 4]
 
 
+@pytest.fixture(params=["python", "recipe"])
+def call_embeddings(request, monkeypatch):
+    def unexpected_connection(*args, **kwargs):
+        pytest.fail("The embeddings contract test attempted a network connection")
+
+    monkeypatch.setattr("socket.socket.connect", unexpected_connection)
+
+    def call(**options):
+        if request.param == "python":
+            return openai.embeddings(["hello"], "fake-key", **options)
+        step = {"input": "text", "output": "vector", "api_key": "fake-key", **options}
+        return wrangles.recipe.run(
+            {"wrangles": [{"create.embeddings": step}]},
+            dataframe=pd.DataFrame({"text": ["hello"]}),
+            variables={"applied_permission_group": None},
+        )
+
+    return call
+
+
+def test_embeddings_validates_required_jina_task(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    provider_model = "jina-embeddings-v3"
+    schema = config["providers"]["jina"]["models"][provider_model]["parameter_schema"]
+    schema.update(required=["task"], additionalProperties=False)
+    save()
+
+    with pytest.raises(ValueError, match="required"):
+        call_embeddings(provider="jina", model=provider_model)
+    assert embedding_transport == []
+
+    call_embeddings(provider="jina", model=provider_model, task="classification", encoding_format="base64")
+    assert [call["json"] for call in embedding_transport] == [
+        {"model": provider_model, "input": ["hello"], "task": "classification"}
+    ]
+
+
+def test_embeddings_validates_final_openai_dimensions(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    model = config["providers"]["openai"]["models"]["text-embedding-3-small"]
+    model.setdefault("defaults", {})["parameters"] = {"dimensions": 3}
+    model["parameter_schema"] = {
+        "type": "object", "required": ["dimensions"],
+        "properties": {"dimensions": {"type": "integer", "minimum": 1}},
+    }
+    save()
+
+    call_embeddings()
+    call_embeddings(dimensions=2)
+    with pytest.raises(ValueError, match="dimensions"):
+        call_embeddings(dimensions=0)
+    assert [call["json"]["dimensions"] for call in embedding_transport] == [3, 2]
+
+
 def test_embeddings_selects_configured_jina_model_and_task(configured_ai, embedding_transport):
     config, save = configured_ai
     config["providers"]["jina"]["models"]["configured-jina-model"] = {
@@ -444,10 +498,14 @@ def test_embeddings_reads_changed_caller_selection_at_call_time(configured_ai, e
     assert [call["json"]["model"] for call in embedding_transport] == [original, "replacement-embedding-model"]
 
 
-def test_embeddings_rejects_unsupported_configured_provider(configured_ai, monkeypatch):
-    monkeypatch.setattr(ai_config, "resolve", lambda *args, **kwargs: {"provider": "anthropic"})
-    with pytest.raises(ValueError, match="Provider must be"):
+def test_embeddings_rejects_unsupported_configured_provider(configured_ai, embedding_transport):
+    config, save = configured_ai
+    selection = config["callers"]["wranglespy"]["operations"]["embeddings"]["actions"]["run"]["default_selection"]
+    selection["provider"] = "anthropic"
+    save()
+    with pytest.raises(ValueError, match="default_selection"):
         openai.embeddings("hello", "fake-key")
+    assert embedding_transport == []
 
 
 @pytest.fixture

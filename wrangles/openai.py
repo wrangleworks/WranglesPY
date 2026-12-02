@@ -9,14 +9,14 @@ import requests as _requests
 import numpy as _np
 import warnings as _warnings
 from . import openai_responses as _openai_responses
-from . import ai_config as _ai_config
+from . import api_config as _api_config
+from .api_config.parameters import JINA_TASKS as JINA_TASKS
 try:
     from yaml import CSafeDumper as _YAMLDumper
 except ImportError:
     from yaml import SafeDumper as _YAMLDumper
 
 SUPPORTED_PROVIDERS = ["openai", "jina"]
-JINA_TASKS = {"retrieval.query", "retrieval.passage", "text-matching", "classification", "separation"}
 DEFAULT_EMBEDDING_URLS = {
     "openai": "https://api.openai.com/v1/embeddings",
     "jina":   "https://api.jina.ai/v1/embeddings",
@@ -189,20 +189,7 @@ def _embedding_thread(
     """
     input_values = [str(val) if val != "" else " " for val in input_list]
 
-    _OPENAI_ONLY_PARAMS = {"encoding_format"}
-    if provider == "jina":
-        request_body = {
-            "model": model,
-            "input": input_values,
-            **{k: v for k, v in request_params.items() if k not in _OPENAI_ONLY_PARAMS}
-        }
-    else:
-        request_body = {
-            "model": model,
-            "encoding_format": "base64",
-            "input": input_values,
-            **request_params
-        }
+    request_body = {**request_params, "model": model, "input": input_values}
     _logging.debug(f": Computing embeddings :: model :: {model}, record_count :: {len(input_list)}")
 
     response = None
@@ -328,27 +315,20 @@ def embeddings(
     if provider is not None and provider not in SUPPORTED_PROVIDERS:
         raise ValueError(f"Provider must be one of {SUPPORTED_PROVIDERS}. Got '{provider}'")
 
-    policy = _ai_config.resolve("embeddings", model=model, provider=provider)
-    provider = policy["provider"]
-    if provider not in SUPPORTED_PROVIDERS:
-        raise ValueError(f"Provider must be one of {SUPPORTED_PROVIDERS}. Got '{provider}'")
-    if policy["protocol"] != "embeddings":
-        raise ValueError("Embedding requests require the 'embeddings' protocol.")
-    model = policy["model"]
-    _ai_config.warn_if_deprecated(model, provider, api=policy["protocol"])
+    if task is not None:
+        kwargs["task"] = task
+    resolved = _api_config.resolve("embeddings", model=model, provider=provider, parameters=kwargs)
+    resolved.warn_if_deprecated()
+    model = resolved.choice.request_model
+    provider = resolved.choice.transport
+    policy = resolved.defaults
     batch_size = policy["batch_size"] if batch_size is None else batch_size
     threads = policy["default_concurrency"] if threads is None else threads
     retries = policy["retries"] if retries is None else retries
     precision = policy["precision"] if precision is None else precision
     timeout = policy["request_timeout_seconds"] if timeout is None else timeout
-    task = policy.get("task") if task is None else task
-    request_keys = (
-        ("dimensions", "normalized", "truncate", "late_chunking")
-        if provider == "jina" else ("dimensions", "user")
-    )
-    kwargs = {**{key: policy[key] for key in request_keys if key in policy}, **kwargs}
     if url is None or (url == DEFAULT_EMBEDDING_URLS["openai"] and provider != "openai"):
-        url = policy.get("endpoints", {}).get("embeddings")
+        url = resolved.endpoint
     if not url:
         raise ValueError(f"No endpoint is configured for embeddings provider {provider!r}.")
 
@@ -363,20 +343,11 @@ def embeddings(
     if precision not in ["float32", "float16"]:
         raise ValueError(f"Precision must be either float32 or float16. Got {precision}")
 
-    if task is not None:
-        if provider != "jina":
-            _warnings.warn(
-                f"task parameter is only supported for the Jina provider and will be ignored for provider='{provider}'.",
-                UserWarning,
-                stacklevel=2
-            )
-        else:
-            supported_tasks = _ai_config.model_supported_values(model, provider).get("task", sorted(JINA_TASKS))
-            if task not in supported_tasks:
-                raise ValueError(f"task must be one of {supported_tasks} for model '{model}'. Got '{task}'")
-
-    if provider == "jina" and task is not None:
-        kwargs = {**kwargs, "task": task}
+    if provider != "jina" and (task is not None or policy.get("task") is not None):
+        _warnings.warn(
+            f"task parameter is only supported for the Jina provider and will be ignored for provider='{provider}'.",
+            UserWarning, stacklevel=2,
+        )
 
     # Ensure input is treated as a list
     # and store the original type to
@@ -395,7 +366,7 @@ def embeddings(
             [model] * len(batches),
             [url] * len(batches),
             [retries] * len(batches),
-            [kwargs] * len(batches),
+            [resolved.parameters] * len(batches),
             [precision] * len(batches),
             [provider] * len(batches),
             [timeout] * len(batches),

@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 
 from .. import ai_config, openai_responses
 from .parameters import (
-    BINDING_METADATA, RESERVED, check_schema, extraction_model_schema, has_verbosity_policy, model_enums,
-    parameter_validator, validate_parameters,
+    BINDING_METADATA, EMBEDDING_FIELDS, RESERVED, check_schema, embedding_parameters, extraction_model_schema,
+    has_verbosity_policy, model_enums, parameter_validator, validate_parameters,
 )
 from .structure import INTERFACES, validate_structure
 
@@ -29,6 +29,7 @@ EMBEDDINGS = "embeddings"
 EXTRACTION_CONTROLS = {"strict", "store", "default_concurrency", "request_timeout_seconds", "retries",
                        "cache", "reasoning", "reasoning_effort", "text", "web_search"}
 EXTRACTION_RESERVED_DEFAULTS = RESERVED | {"input", "messages", "prompt_cache_key", "parameters", "recipe_strict"}
+EMBEDDING_RESERVED = RESERVED | {"input", "batch_size", "precision", "parameters"}
 SEARCH = "search.ai_mode"
 TRANSLATE = "translate"
 TRANSLATE_PARAMETERS = {"source_language", "target_language"}
@@ -250,11 +251,13 @@ def _apply(result, values, provenance, source, prefix=""):
         provenance[path] = source
 
 
-def _model_parameter_defaults(operation, parameters):
+def _model_parameter_defaults(operation, parameters, provider):
     """Translate provider-facing scalar tuning to the adapters' named settings."""
     if operation not in (EXTRACT, EMBEDDINGS) or not parameters:
         return {}
     values = dict(ai_config._object(parameters, "parameters"))
+    if operation == EMBEDDINGS:
+        return {key: values[key] for key in EMBEDDING_FIELDS[provider] if key in values}
     if operation == EXTRACT:
         if isinstance(values.get("reasoning"), str):
             values["reasoning"] = {"effort": values["reasoning"]}
@@ -339,7 +342,7 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         if source == "model":
             values = ai_config._merge(values, model.get("protocol_defaults", {}).get(choice.api, {}))
         if "parameters" in values and operation in (EXTRACT, EMBEDDINGS):
-            values = ai_config._merge(_model_parameter_defaults(operation, values["parameters"]), values)
+            values = ai_config._merge(_model_parameter_defaults(operation, values["parameters"], choice.transport), values)
         if operation == EXTRACT:
             declared = values.get("parameters", {})
             _check_parameter_names(declared, "defaults.parameters", EXTRACTION_RESERVED_DEFAULTS)
@@ -372,7 +375,7 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         tuning = {k: v for k, v in parameters.items() if k in ("reasoning", "verbosity", "text", "store")}
     else:
         tuning = parameters
-    _apply(settings, _model_parameter_defaults(operation, tuning), provenance, "explicit")
+    _apply(settings, _model_parameter_defaults(operation, tuning, choice.transport), provenance, "explicit")
     _apply(settings, overrides, provenance, "explicit")
     params = ai_config._object(settings.pop("parameters", {}), "defaults.parameters")
     if choice.transport == "deepl" and params:
@@ -388,13 +391,13 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         if parameters or params:
             raise ValueError("Decision requests accept state, questions and the selected model only.")
     else:
-        if operation == EXTRACT:
+        if operation in (EXTRACT, EMBEDDINGS):
             # A supplied provider option replaces the entire configured value, including objects.
             params = {key: value for key, value in params.items() if key not in parameters}
         _apply(params, parameters, provenance, "explicit", "parameters.")
     if BINDING_METADATA.intersection(key.lower() for key in settings):
         raise ValueError("key_id and credential_sources belong on the provider/API binding, outside defaults.")
-    _check_parameter_names(params)
+    _check_parameter_names(params, reserved=EMBEDDING_RESERVED if operation == EMBEDDINGS else RESERVED)
     if choice.transport == "deepl" and params.keys() - TRANSLATE_PARAMETERS:
         raise ValueError("Translate supports source_language and target_language only.")
     ai_config._validate_settings(settings, "resolved defaults")
@@ -405,6 +408,8 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         if allow_saved_effort and provenance.get("reasoning.effort") == "saved" and caller_schema_index is not None:
             validation_schemas[caller_schema_index] = extraction_model_schema(validation_schemas[caller_schema_index])
         params = _extraction_parameters(choice, model, settings, params, provenance, validation_schemas)
+    elif operation == EMBEDDINGS:
+        params = embedding_parameters(choice.transport, choice.request_model, settings, params, supported)
     for schema in validation_schemas:
         validate_parameters(schema, params, partial=partial)
     if operation == EMBEDDINGS and "task" in settings:

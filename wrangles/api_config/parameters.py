@@ -36,6 +36,27 @@ def _reference(schema, ref):
 
 
 MODEL_PARAMETERS = {"reasoning": "reasoning.effort", "verbosity": "text.verbosity", "task": "task"}
+EMBEDDING_FIELDS = {
+    "openai": ("dimensions", "user"),
+    "jina": ("task", "dimensions", "normalized", "truncate", "late_chunking"),
+}
+JINA_TASKS = {"retrieval.query", "retrieval.passage", "text-matching", "classification", "separation"}
+
+
+def embedding_parameters(provider, model, settings, parameters, supported):
+    """Build the provider options shared by schema validation and every request batch."""
+    options = dict(parameters)
+    options.update({key: settings[key] for key in EMBEDDING_FIELDS[provider] if key in settings})
+    if provider == "jina":
+        options.pop("encoding_format", None)
+        if "task" in options:
+            tasks = supported.get("task", sorted(JINA_TASKS))
+            if options["task"] not in tasks:
+                raise ValueError(f"task must be one of {tasks} for model '{model}'. Got '{options['task']}'")
+    else:
+        options.pop("task", None)
+        options.setdefault("encoding_format", "base64")
+    return options
 
 
 def _property_schema(schema, name):
