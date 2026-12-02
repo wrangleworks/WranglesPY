@@ -17,7 +17,7 @@ def _mask_parameters(params):
         targets = params.pop(field, None)
         if isinstance(targets, str):
             targets = targets.strip()
-            if targets in ("", "None"):
+            if not targets:
                 continue
             if targets.startswith(("[", "(", "{")):
                 try:

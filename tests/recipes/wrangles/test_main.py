@@ -310,13 +310,21 @@ class TestClassify:
             for call in requests_sent
         )
 
-    @pytest.mark.parametrize('targets', ['Garden Supplies', ['Garden Supplies'], "['Garden Supplies']"])
-    def test_l1_mask_uses_single_serialized_query_parameter(self, requests_sent, targets):
+    @pytest.mark.parametrize('mask_field', ['mask_positive', 'mask_negative'])
+    @pytest.mark.parametrize(('targets', 'expected'), [
+        ('Garden Supplies', ['Garden Supplies']),
+        (['Garden Supplies'], ['Garden Supplies']),
+        ("['Garden Supplies']", ['Garden Supplies']),
+        ('None', ['None']),
+        (['None'], ['None']),
+        (None, None),
+    ], ids=['scalar', 'list', 'serialized-list', 'none-scalar', 'none-list', 'null'])
+    def test_l1_mask_uses_single_serialized_query_parameter(self, requests_sent, mask_field, targets, expected):
         """
-        Test that L1 masks are sent as a single serialized query parameter.
+        Test that L1 masks preserve literal categories and actual null omits the mask.
         """
         df = wrangles.recipe.run(
-            """
+            f"""
             read:
             - test:
                 rows: 1
@@ -326,14 +334,17 @@ class TestClassify:
                 - classify:
                     input: Description
                     output: Class
-                    model_id: ${classifier_model}
-                    mask_positive: ${mask_positive}
+                    model_id: ${{classifier_model}}
+                    {mask_field}: ${{mask_targets}}
             """,
-            variables={'classifier_model': self.MODEL_ID, 'mask_positive': targets},
+            variables={'classifier_model': self.MODEL_ID, 'mask_targets': targets},
         )
         assert df['Class'][0] == 'category'
         call, = requests_sent
-        assert call['params']['mask_positive'] == '["Garden Supplies"]'
+        params = {'responseFormat': 'array', 'model_id': self.MODEL_ID}
+        if expected is not None:
+            params[mask_field] = json.dumps(expected)
+        assert call['params'] == params
         assert call['json'] == ['one']
 
     def test_large_negative_mask_stays_in_body(self, requests_sent):
