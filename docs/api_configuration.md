@@ -55,6 +55,10 @@ The field records policy. The inventory records the observed deployment and any 
 [postgres-secrets]: https://github.com/wrangleworks/API-Core/blob/aa9ef4dded740cc30c4c4bfb4c7b6ef6ee543460/src/db/wrangles.py#L1557-L1608
 [test-key-migration]: https://github.com/wrangleworks/WranglesPY/issues/1301
 
+The [OpenAI test credential runbook](openai-test-credentials.md) describes the
+OIDC reader role, Secrets Manager format, workflow wiring and rollout evidence
+required for the WranglesPY migration.
+
 ### Backend Actions and Fixed Key IDs
 
 The ExAPI Registry declares `edit` for `lookup.semantic` and `summarize` for Notes (operation ID `notes`). The packaged Python ExAPI Catalog lists the three `run` operations above. An environment can add a caller selection to export a backend action. Lookup-DIY continues to build the index, and API-Core continues to invoke the Notes Writer.
