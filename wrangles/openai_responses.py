@@ -99,6 +99,29 @@ def request_defaults(policy: dict, protocol: str = "responses") -> dict:
         if key in _REQUEST_DEFAULT_KEYS[protocol]
     }
 
+
+def enable_web_search(options: dict) -> None:
+    """Add native web search to the provider options before they are validated."""
+    tools = options.setdefault("tools", [])
+    if not isinstance(tools, list):
+        raise ValueError("OpenAI Responses 'tools' must be an array.")
+    if not any(
+        isinstance(tool, dict)
+        and tool.get("type") in {"web_search", "web_search_preview"}
+        for tool in tools
+    ):
+        tools.append({"type": "web_search"})
+
+    included = options.setdefault("include", [])
+    if not isinstance(included, list):
+        raise ValueError("OpenAI Responses 'include' must be an array.")
+    source_include = "web_search_call.action.sources"
+    if source_include not in included:
+        included.append(source_include)
+
+    options.setdefault("tool_choice", "auto")
+
+
 _RATE_LIMIT_HEADERS = (
     "x-ratelimit-limit-requests",
     "x-ratelimit-limit-tokens",

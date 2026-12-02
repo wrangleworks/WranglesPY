@@ -1467,6 +1467,8 @@ def test_extract_token_alias_overrides_use_caller_precedence(
 ):
     config, save = extraction_config
     config["providers"]["openai"]["models"]["gpt-6-luna"]["defaults"].update(configured)
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run["parameter_schema"] = {"required": ["max_output_tokens"]}
     save()
     calls = []
     monkeypatch.setattr(
@@ -2544,6 +2546,69 @@ def test_declared_provider_parameters_reach_the_request_and_public_choice(extrac
     assert sent[0]["text"]["verbosity"] == choice["defaults"]["text"]["verbosity"] == "high"
     assert sent[0]["max_output_tokens"] == 200
     assert "max_output_tokens" not in json.dumps(choice)
+
+
+@pytest.mark.parametrize("option", ["max_output_tokens", "max_tokens", "max_completion_tokens"])
+def test_extract_validates_the_token_limit_sent_to_the_provider(extraction_config, monkeypatch, option):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run["parameter_schema"] = {
+        "type": "object",
+        "properties": {"max_output_tokens": {"type": "integer", "maximum": 500}},
+        "required": ["max_output_tokens"],
+    }
+    save()
+    sent = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response())
+    arguments = {"output": {"length": {"type": "string"}}, "cache": False}
+    result = extract.ai("wrench 25mm", "key", **arguments, **{option: 300})
+    assert result == {"length": "25mm"}
+    assert [request["max_output_tokens"] for request in sent] == [300]
+    assert not {"max_tokens", "max_completion_tokens"}.intersection(sent[0])
+
+
+@pytest.mark.parametrize("option", ["max_output_tokens", "max_tokens", "max_completion_tokens"])
+def test_extract_rejects_token_limit_override_before_http(extraction_config, monkeypatch, option):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run["parameter_schema"] = {"properties": {"max_output_tokens": {"type": "integer", "maximum": 500}}}
+    run.setdefault("defaults", {})["parameters"] = {"max_output_tokens": 200}
+    save()
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: pytest.fail("An invalid token limit reached the provider"))
+    with pytest.raises(ValueError, match=r"max_output_tokens \(maximum\)"):
+        extract.ai("wrench 25mm", "key", output={"length": {"type": "string"}}, cache=False, **{option: 800})
+
+
+def test_extract_validates_includes_added_by_web_search(extraction_config, monkeypatch):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run["parameter_schema"] = {"properties": {"include": {"maxItems": 0}}}
+    save()
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: pytest.fail("Disallowed web search includes reached the provider"))
+    with pytest.raises(ValueError, match=r"include \(maxItems\)"):
+        extract.ai("wrench 25mm", "key", output={"length": {"type": "string"}}, web_search=True, cache=False)
+
+
+@pytest.mark.usefixtures("legacy_extraction_adapter")
+def test_extract_validates_chat_options_in_their_native_form(extraction_config, monkeypatch):
+    config, save = extraction_config
+    chat = config["providers"]["openai"]["apis"]["chat_completions"]
+    chat["parameter_schema"]["required"] = ["max_completion_tokens"]
+    chat["parameter_schema"]["properties"]["logit_bias"] = {"maxProperties": 1}
+    chat["defaults"] = {"logit_bias": {"17": 1}}
+    save()
+    sent = []
+    monkeypatch.setattr(extract._openai._requests, "post", lambda **kw:
+                        sent.append(kw["json"]) or _successful_extraction_response("chat_completions"))
+    extract.ai("wrench 25mm", "key", output={"length": {"type": "string"}}, protocol="chat_completions",
+               max_completion_tokens=300, logit_bias={"42": 2}, cache=False)
+    assert len(sent) == 1
+    assert sent[0]["max_completion_tokens"] == 300
+    assert "max_output_tokens" not in sent[0]
+    assert sent[0]["logit_bias"] == {"42": 2}
 
 
 @pytest.mark.parametrize("schema,allowed", [

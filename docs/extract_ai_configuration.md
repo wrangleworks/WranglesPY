@@ -19,6 +19,10 @@ The **External API Registry** (ExAPI Registry) supplies the packaged defaults an
 Recipes and Python calls can override these settings individually. Saved XL
 models and recipe outputs use the same compiler. An explicit `model` overrides the saved model for one call. Omission selects the saved model first and the caller default next. `timeout` must be positive and finite.
 
+For each provider option, the call's value takes precedence over the configured default. On the Responses API,
+`max_tokens` and `max_completion_tokens` map to `max_output_tokens`. WranglesPY checks the resulting value
+against the applicable ExAPI Registry schemas before sending any rows.
+
 When `threads` is omitted, the call uses
 `operations.extract.ai.actions.run.defaults.default_concurrency` from the ExAPI Registry.
 An explicit `threads` value can raise or lower concurrency for that call.

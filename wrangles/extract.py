@@ -111,28 +111,6 @@ def _ai_request_metadata(metadata: dict) -> dict:
     return result or labels
 
 
-def _enable_responses_web_search(payload: dict) -> None:
-    """Add native web search without replacing expert Responses settings."""
-    tools = payload.setdefault("tools", [])
-    if not isinstance(tools, list):
-        raise ValueError("OpenAI Responses 'tools' must be an array.")
-    if not any(
-        isinstance(tool, dict)
-        and tool.get("type") in {"web_search", "web_search_preview"}
-        for tool in tools
-    ):
-        tools.append({"type": "web_search"})
-
-    included = payload.setdefault("include", [])
-    if not isinstance(included, list):
-        raise ValueError("OpenAI Responses 'include' must be an array.")
-    source_include = "web_search_call.action.sources"
-    if source_include not in included:
-        included.append(source_include)
-
-    payload.setdefault("tool_choice", "auto")
-
-
 def address(
     input: _Union[str, list],
     dataType: str,
@@ -322,12 +300,14 @@ def ai(
     saved = {key: value for key, value in (("model", compiled.model), ("reasoning", compiled.reasoning))
              if value is not None}
     overrides = {key: value for key, value in (
-        ("reasoning", reasoning), ("reasoning_effort", kwargs.get("reasoning_effort")),
+        ("reasoning", reasoning), ("web_search", web_search),
         ("strict", strict), ("store", store), ("default_concurrency", threads),
         ("request_timeout_seconds", timeout), ("retries", retries),
     ) if value is not None}
     # Both public spellings must reach the resolver before it checks required or conditional fields.
-    if isinstance(kwargs.get("text"), dict) and "verbosity" in kwargs["text"]:
+    if "text" in kwargs and not isinstance(kwargs["text"], dict):
+        raise ValueError("extract.ai text must be an object containing Responses text options.")
+    if "text" in kwargs and "verbosity" in kwargs["text"]:
         text_options = dict(kwargs.pop("text"))
         overrides["text"] = {"verbosity": text_options.pop("verbosity")}
         if text_options:
@@ -335,7 +315,7 @@ def ai(
     if verbosity is not None:
         overrides["text"] = {"verbosity": verbosity}
     resolved = _api_config.resolve("extract.ai", model=model, provider=provider, api=protocol,
-                                   saved=saved, overrides=overrides, snapshot=snapshot)
+                                   saved=saved, overrides=overrides, parameters=kwargs, snapshot=snapshot)
     policy = resolved.defaults
     if overrides.get("text", {}).get("verbosity") is not None and "verbosity" not in policy.get("text", {}):
         _LOG.warning("Ignoring 'verbosity' parameter: not supported by model '%s'", resolved.choice.request_model)
@@ -356,9 +336,8 @@ def ai(
             ", ".join(compiled.dynamic_paths),
         )
     strict = strict and not compiled.dynamic_paths
-    request_defaults = _openai_responses.request_defaults(policy, protocol=protocol)
-    # The named store argument has its own explicit-over-configuration policy.
-    request_defaults.pop("store", None)
+    # Reasoning and verbosity each use a protocol-specific wire format below.
+    request_options = {k: v for k, v in resolved.parameters.items() if k not in ("reasoning", "verbosity")}
     output_generic_key = compiled.output_generic_key
     _key_to_original = compiled.key_to_original
     _needs_remap = compiled.needs_remap
@@ -405,13 +384,7 @@ def ai(
                 "Use web search only when it helps answer the requested fields, and return null when neither DATA nor web evidence supports a field.",
             ])
 
-        request_options = {
-            **_openai_responses.sanitize_request_params(request_defaults),
-            **_openai_responses.sanitize_request_params(kwargs),
-        }
         explicit_text = request_options.pop("text", {})
-        if not isinstance(explicit_text, dict):
-            raise ValueError("extract.ai text must be an object containing Responses text options.")
         if "format" in explicit_text:
             raise ValueError("extract.ai controls text.format; define the structured schema with output.")
         text_options = {**policy.get("text", {}), **explicit_text}
@@ -431,8 +404,6 @@ def ai(
             "store": store,
             **request_options,
         }
-        if web_search:
-            _enable_responses_web_search(payload)
         payload["reasoning"] = policy["reasoning"]
 
         payload["prompt_cache_key"] = _openai_responses.prompt_cache_key(
@@ -516,17 +487,11 @@ def ai(
         })
     messages = stable_messages + messages
     
-    # Blend default settings into kwargs
-    kwargs = {
-        **request_defaults,
-        **kwargs
-    }
-
     # The ExAPI Registry and public arguments use Responses-style names. Translate
     # their effective values for the legacy endpoint instead of dropping them.
-    kwargs["reasoning_effort"] = policy["reasoning"]["effort"]
+    request_options["reasoning_effort"] = policy["reasoning"]["effort"]
     if "verbosity" in policy.get("text", {}):
-        kwargs["verbosity"] = policy["text"]["verbosity"]
+        request_options["verbosity"] = policy["text"]["verbosity"]
 
     settings = {
         "model": model,
@@ -541,7 +506,7 @@ def ai(
             }
         }],
         "tool_choice": {"type": "function", "function": {"name": "parse_output"}},
-        **kwargs
+        **request_options
     }
     if metadata is not None:
         settings["metadata"] = metadata
