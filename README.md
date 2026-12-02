@@ -99,10 +99,23 @@ and maintain local Skill loading in [skills.py](wrangles/ai/agents/skills.py).
 
 ## Python support
 
-Wrangles supports Python 3.11, 3.12, 3.13, and 3.14. Pull requests targeting
-`main` and pushes to `main` run tests and package-install checks on Python 3.11,
-3.13, and 3.14 on Ubuntu and Windows. Tagged releases run tests on Python 3.13
-and 3.14 on Ubuntu and macOS, plus package-install checks on Ubuntu.
+The package retains its Python 3.11 minimum and existing 3.11–3.14 support
+metadata. Pull requests targeting `main` and pushes to `main` run tests and
+package-install checks on Python 3.13, 3.14, and 3.15 on Ubuntu and Windows.
+Tagged releases use those three versions on Ubuntu and macOS for tests, plus
+package-install checks on Ubuntu. The smaller CI matrix and local-test
+configuration guard use Python 3.13.
+
+Python 3.15 compatibility validation is tracked in [#1314](https://github.com/wrangleworks/WranglesPY/issues/1314).
+The current pandas `<3` requirement and NumExpr have no CPython 3.15 wheels;
+installation on that interpreter requires source builds. The Windows lxml
+workaround below remains specific to Python 3.14; lxml publishes a standard
+CPython 3.15 Windows wheel on PyPI. Python 3.15 is not yet added to the package's
+supported-version classifiers while validation is incomplete.
+
+The CI test image uses Python 3.13. XL recipe backend builds and tests in
+`wrangleworks/Lambda-Recipes` also configure Python 3.13; changing this test
+matrix does not upgrade the deployed XL runtime.
 
 Recipe workers use threads by default. See [Recipe multiprocessing and worker counts](docs/recipe_multiprocessing.md)
 for when to use processes, how to set the worker count, and how to run custom functions in workers.
