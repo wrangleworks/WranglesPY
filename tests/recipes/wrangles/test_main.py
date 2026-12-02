@@ -276,17 +276,18 @@ class TestClassify:
         ):
             yield calls
 
-    @pytest.mark.parametrize(('value', 'inline'), [
-        (None, True),
-        ([LEAF], False),
-        (repr([LEAF]), False),
-        (LEAF, False),
-    ], ids=['yaml-list', 'list-variable', 'function-string', 'single-path'])
-    def test_recipe_sends_leaf_mask_in_each_batch(self, requests_sent, value, inline):
+    @pytest.mark.parametrize(('value', 'inline', 'expected_targets'), [
+        (None, True, [LEAF]),
+        ([LEAF], False, [LEAF]),
+        (repr([LEAF]), False, [LEAF]),
+        (LEAF, False, [LEAF]),
+        (['Tools', LEAF], False, ['Tools', LEAF]),
+    ], ids=['yaml-list', 'list-variable', 'function-string', 'single-path', 'mixed-l1-and-leaf'])
+    def test_recipe_sends_leaf_mask_in_each_batch(self, requests_sent, value, inline, expected_targets):
         """
-        Test that the recipe sends the full leaf mask with each batch.
+        Test that each batch sends the full mask, including any L1 names.
         """
-        mask = json.dumps([self.LEAF]) if inline else '${mask_positive}'
+        mask = json.dumps(expected_targets) if inline else '${mask_positive}'
         df = wrangles.recipe.run(
             f"""
             wrangles:
@@ -301,8 +302,8 @@ class TestClassify:
         )
         assert df['Class'].tolist() == ['category'] * 3
         assert [call['json'] for call in requests_sent] == [
-            {'input': ['one', 'two'], 'mask_positive': [self.LEAF]},
-            {'input': ['three'], 'mask_positive': [self.LEAF]},
+            {'input': ['one', 'two'], 'mask_positive': expected_targets},
+            {'input': ['three'], 'mask_positive': expected_targets},
         ]
         assert all(
             call['params'] == {'responseFormat': 'array', 'model_id': self.MODEL_ID}

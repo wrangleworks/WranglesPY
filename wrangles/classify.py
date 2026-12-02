@@ -41,6 +41,8 @@ def _mask_parameters(params):
     if len(masks) > 1:
         raise ValueError("Specify either mask_positive or mask_negative")
     if any(">>" in target for targets in masks.values() for target in targets):
+        # A mask with a leaf path can also contain L1 names. Send the whole mask
+        # in the body so the classifier can expand each L1 to its descendant leaves.
         return masks
     params.update({field: _json.dumps(targets) for field, targets in masks.items()})
     return {}
