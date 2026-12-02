@@ -100,7 +100,9 @@ and maintain local Skill loading in [skills.py](wrangles/ai/agents/skills.py).
 ## Python support
 
 The package retains its Python 3.11 minimum and existing 3.11–3.14 support
-metadata. Pull requests targeting `main` and pushes to `main` run tests and
+metadata. Retiring Python 3.11 from CI changes test coverage only; package
+compatibility for Python 3.11 and 3.12 is retained.
+Pull requests targeting `main` and pushes to `main` run tests and
 package-install checks on Python 3.13, 3.14, and 3.15 on Ubuntu and Windows.
 Tagged releases use those three versions on Ubuntu and macOS for tests, plus
 package-install checks on Ubuntu. The smaller CI matrix and local-test
