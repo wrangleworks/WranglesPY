@@ -109,7 +109,9 @@ unsupported settings produce a provider error instead of silently applying the
 provider default. Extraction checks verbosity against the API, model, operation and
 caller parameter schemas. If a rule excludes `low`, both the ExAPI Catalog
 and the default request omit the `low` fallback. A configured or explicit
-`medium` still applies when the schemas allow it.
+`medium` still applies when the schemas allow it. A caller can require
+verbosity. The resolver checks that requirement and any conditions on reasoning
+after combining the Registry defaults, saved reasoning and explicit arguments.
 Saved `ReasoningEffort` accepts a string, including extended efforts such as `high`. The XL editor limits new explicit choices to its supported `none` and `low`. Extraction reads the first populated saved model setting in this order: `GPTModel`, `AIModel`, `model`, `GPTModelName`.
 
 The config loader rejects malformed declarations, conflicting default roles,

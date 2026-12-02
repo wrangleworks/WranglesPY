@@ -110,6 +110,18 @@ def has_verbosity_policy(model, schema):
     )
 
 
+def extraction_model_schema(schema):
+    """Let the provider validate effort. Keep the actual value available to cross-field rules."""
+    if isinstance(schema, bool):
+        return schema
+    result = dict(schema)
+    if "reasoning" in schema.get("properties", {}) or "additionalProperties" in schema:
+        result["properties"] = {**schema.get("properties", {}), "reasoning": True}
+    if "allOf" in schema:
+        result["allOf"] = [extraction_model_schema(part) for part in schema["allOf"]]
+    return result
+
+
 def check_schema(schema):
     try:
         Draft202012Validator.check_schema(schema)

@@ -322,12 +322,23 @@ def ai(
     saved = {key: value for key, value in (("model", compiled.model), ("reasoning", compiled.reasoning))
              if value is not None}
     overrides = {key: value for key, value in (
-        ("reasoning", reasoning), ("strict", strict), ("store", store), ("default_concurrency", threads),
+        ("reasoning", reasoning), ("reasoning_effort", kwargs.get("reasoning_effort")),
+        ("strict", strict), ("store", store), ("default_concurrency", threads),
         ("request_timeout_seconds", timeout), ("retries", retries),
     ) if value is not None}
+    # Both public spellings must reach the resolver before it checks required or conditional fields.
+    if isinstance(kwargs.get("text"), dict) and "verbosity" in kwargs["text"]:
+        text_options = dict(kwargs.pop("text"))
+        overrides["text"] = {"verbosity": text_options.pop("verbosity")}
+        if text_options:
+            kwargs["text"] = text_options
+    if verbosity is not None:
+        overrides["text"] = {"verbosity": verbosity}
     resolved = _api_config.resolve("extract.ai", model=model, provider=provider, api=protocol,
                                    saved=saved, overrides=overrides, snapshot=snapshot)
     policy = resolved.defaults
+    if overrides.get("text", {}).get("verbosity") is not None and "verbosity" not in policy.get("text", {}):
+        _LOG.warning("Ignoring 'verbosity' parameter: not supported by model '%s'", resolved.choice.request_model)
     if protocol is None:
         _validate_ai_endpoint(resolved.choice.api, url, web_search)
     model, provider, protocol = resolved.choice.request_model, resolved.choice.transport, resolved.choice.api
@@ -405,9 +416,6 @@ def ai(
         if "format" in explicit_text:
             raise ValueError("extract.ai controls text.format; define the structured schema with output.")
         text_options = {**policy.get("text", {}), **explicit_text}
-        configured_verbosity = text_options.pop("verbosity", None)
-        if verbosity is not None:
-            configured_verbosity = verbosity
 
         payload = {
             "model": model,
@@ -427,13 +435,6 @@ def ai(
         if web_search:
             _enable_responses_web_search(payload)
         payload["reasoning"] = policy["reasoning"]
-        if configured_verbosity is not None and resolved.supports_verbosity(configured_verbosity):
-            payload["text"]["verbosity"] = configured_verbosity
-        elif verbosity is not None or "verbosity" in explicit_text:
-            _LOG.warning(
-                "Ignoring 'verbosity' parameter: not supported by model '%s'",
-                model,
-            )
 
         payload["prompt_cache_key"] = _openai_responses.prompt_cache_key(
             "extract.ai",
@@ -524,22 +525,9 @@ def ai(
 
     # The ExAPI Registry and public arguments use Responses-style names. Translate
     # their effective values for the legacy endpoint instead of dropping them.
-    explicit_effort = kwargs.pop("reasoning_effort", None)
-    kwargs["reasoning_effort"] = (
-        explicit_effort if explicit_effort is not None and reasoning is None else policy["reasoning"]["effort"]
-    )
-    configured_verbosity = (
-        verbosity if verbosity is not None
-        else policy.get("text", {}).get("verbosity")
-    )
-    if configured_verbosity is not None:
-        if resolved.supports_verbosity(configured_verbosity):
-            kwargs["verbosity"] = configured_verbosity
-        else:
-            _LOG.warning(
-                "Ignoring 'verbosity' parameter: not supported by model '%s'",
-                model,
-            )
+    kwargs["reasoning_effort"] = policy["reasoning"]["effort"]
+    if "verbosity" in policy.get("text", {}):
+        kwargs["verbosity"] = policy["text"]["verbosity"]
 
     settings = {
         "model": model,

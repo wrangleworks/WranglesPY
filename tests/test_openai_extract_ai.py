@@ -2566,3 +2566,69 @@ def test_caller_verbosity_rule_overrides_model_default(extraction_config, monkey
     assert "verbosity" not in default
     assert "verbosity" not in low
     assert medium["verbosity"] == "medium"
+
+
+@pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
+@pytest.mark.parametrize("allowed", [["low", "high"], ["high"]], ids=["with-default", "requires-override"])
+def test_required_verbosity_uses_effective_value(extraction_config, monkeypatch, protocol, allowed):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run["parameter_schema"] = {"required": ["verbosity"], "properties": {"verbosity": {"enum": allowed}}}
+    save()
+    choices = api_config.export_catalog()["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]["choices"]
+    choice = next(item for item in choices if item["api"] == protocol and item["model"] == "gpt-6-luna")
+    default = "low" if "low" in allowed else None
+    assert choice["defaults"].get("text", {}).get("verbosity") == default
+
+    transport = extract._openai_responses if protocol == "responses" else extract._openai
+    sent = []
+    monkeypatch.setattr(transport._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response(protocol))
+    options = {"model": choice["model"], "protocol": protocol, "output": {"length": {"type": "string"}}, "cache": False}
+    if default is None:
+        for value in (None, "low"):
+            with pytest.raises(ValueError, match="required"):
+                extract.ai("wrench 25mm", "key", verbosity=value, **options)
+        assert not sent
+    else:
+        extract.ai("wrench 25mm", "key", **options)
+    for value in allowed:
+        extract.ai("wrench 25mm", "key", verbosity=value, **options)
+    actual = [(request["text"] if protocol == "responses" else request)["verbosity"] for request in sent]
+    assert actual == ([default] if default else []) + allowed
+
+
+@pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
+def test_conditional_verbosity_uses_effective_reasoning(extraction_config, monkeypatch, protocol):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run["defaults"] = {"reasoning": {"effort": "high"}}
+    run["parameter_schema"] = {
+        "if": {"required": ["reasoning"], "properties": {"reasoning": {"const": "high"}}},
+        "then": {"properties": {"verbosity": {"const": "high"}}},
+    }
+    save()
+    model = "gpt-6-luna"
+    choices = api_config.export_catalog()["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]["choices"]
+    choice = next(item for item in choices if item["api"] == protocol and item["model"] == model)
+    assert "verbosity" not in choice["defaults"].get("text", {})
+    assert "verbosity" not in api_config.resolve("extract.ai", model=model, api=protocol).defaults.get("text", {})
+
+    saved = {"Settings": {"GPTModel": model, "ReasoningEffort": "low"},
+             "Columns": ["Find", "Type"], "Data": [["length", "string"]]}
+    monkeypatch.setattr(extract._data, "model_content", lambda model_id: saved)
+    transport = extract._openai_responses if protocol == "responses" else extract._openai
+    sent = []
+    monkeypatch.setattr(transport._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response(protocol))
+    explicit_high = {"reasoning_effort": "high"} if protocol == "chat_completions" else {"reasoning": "high"}
+    for settings in [
+        {"output": {"length": {"type": "string"}}},
+        {"model_id": "saved-model"}, {"model_id": "saved-model", **explicit_high, "verbosity": "low"},
+        {"model_id": "saved-model", **explicit_high, "verbosity": "high"},
+    ]:
+        extract.ai("wrench 25mm", "key", protocol=protocol, cache=False, **settings)
+    assert [(p["reasoning"]["effort"], p["text"].get("verbosity")) if protocol == "responses"
+            else (p["reasoning_effort"], p.get("verbosity")) for p in sent] == [
+        ("high", None), ("low", "low"), ("high", None), ("high", "high"),
+    ]

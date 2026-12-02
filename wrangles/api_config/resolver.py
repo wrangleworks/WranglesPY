@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from .. import ai_config
 from .parameters import (
-    BINDING_METADATA, RESERVED, check_schema, has_verbosity_policy, model_enums,
+    BINDING_METADATA, RESERVED, check_schema, extraction_model_schema, has_verbosity_policy, model_enums,
     parameter_validator, validate_parameters,
 )
 from .structure import INTERFACES, validate_structure
@@ -27,7 +27,7 @@ DECISIONS = "ai.decisions"
 EXTRACT = "extract.ai"
 EMBEDDINGS = "embeddings"
 EXTRACTION_CONTROLS = {"strict", "store", "default_concurrency", "request_timeout_seconds", "retries",
-                       "cache", "reasoning", "text"}
+                       "cache", "reasoning", "reasoning_effort", "text"}
 SEARCH = "search.ai_mode"
 TRANSLATE = "translate"
 TRANSLATE_PARAMETERS = {"source_language", "target_language"}
@@ -84,14 +84,6 @@ class Resolution:
     schemas: list
     api_config: dict
     supported_values: dict
-    _has_verbosity_policy: bool
-
-    def supports_verbosity(self, value, *, partial=False):
-        """Check the actual value against the selected API, model, operation and caller."""
-        parameters = {**self.parameters, "verbosity": value}
-        return self._has_verbosity_policy and all(
-            parameter_validator(schema, partial=partial).is_valid(parameters) for schema in self.schemas
-        )
 
 
 def load_snapshot(path=None):
@@ -265,13 +257,42 @@ def _model_parameter_defaults(operation, parameters):
     return values
 
 
+def _extraction_parameters(choice, model, settings, params, provenance, schemas):
+    """Validate the effective wire tuning, after default, saved and explicit settings are merged."""
+    effort = ai_config._string(settings["reasoning"]["effort"], "reasoning.effort")
+    values = {**params, "reasoning": effort}
+    values.pop("verbosity", None)
+    text = settings.get("text", {})
+    if "verbosity" not in text:
+        return values
+    value = text["verbosity"]
+    if value is not None or provenance["text.verbosity"] != "explicit":
+        ai_config._string(value, "text.verbosity")
+        candidate = {**values, "verbosity": value}
+        if has_verbosity_policy(choice.model, model.get("parameter_schema", {})) and all(
+            parameter_validator(schema).is_valid(candidate) for schema in schemas
+        ):
+            return candidate
+    del text["verbosity"]
+    del provenance["text.verbosity"]
+    provenance.pop("parameters.verbosity", None)
+    if not text:
+        del settings["text"]
+        del provenance["text"]
+    return values
+
+
 def _effective(config, operation, choice, cell, policy, overrides, parameters, partial, saved=None):
     provider = config["providers"][choice.transport]
     api = provider["apis"][choice.api]
     model = ai_config._model_entry(config, choice.provider, choice.model) if choice.model else {}
-    settings, provenance, schemas = {}, {}, []
+    settings, provenance, schemas, validation_schemas = {}, {}, [], []
     supported = model_enums(model)
     if operation == EXTRACT:
+        overrides = dict(overrides)
+        legacy_effort = overrides.pop("reasoning_effort", None)
+        if choice.api == "chat_completions" and legacy_effort is not None and "reasoning" not in overrides:
+            overrides["reasoning"] = {"effort": legacy_effort}
         # These are the extraction adapter's existing defaults for omitted settings.
         fallback = {"reasoning": {"effort": "none"}, "strict": True, "store": True,
                     "default_concurrency": 32, "request_timeout_seconds": 12, "retries": 1,
@@ -291,7 +312,11 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
                 ai_config._object(values["parameters"], "defaults.parameters"), keep_omissions=True)}
         _apply(settings, values, provenance, source)
         if "parameter_schema" in layer:
-            schemas.append(layer["parameter_schema"])
+            schema = layer["parameter_schema"]
+            schemas.append(schema)
+            if operation == EXTRACT and source == "model":
+                schema = extraction_model_schema(schema)
+            validation_schemas.append(schema)
     if saved and "reasoning" in saved:
         _apply(settings, {"reasoning": saved["reasoning"]}, provenance, "saved")
     _apply(settings, _model_parameter_defaults(operation, parameters), provenance, "explicit")
@@ -318,13 +343,11 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         raise ValueError("Reserved runtime, authentication or structural field in API parameters.")
     if choice.transport == "deepl" and params.keys() - TRANSLATE_PARAMETERS:
         raise ValueError("Translate supports source_language and target_language only.")
-    for schema in schemas:
-        validate_parameters(schema, params, partial=partial)
     ai_config._validate_settings(settings, "resolved defaults")
     if operation == EXTRACT:
-        ai_config._string(settings["reasoning"]["effort"], "reasoning.effort")
-        if "verbosity" in settings.get("text", {}):
-            ai_config._string(settings["text"]["verbosity"], "text.verbosity")
+        params = _extraction_parameters(choice, model, settings, params, provenance, validation_schemas)
+    for schema in validation_schemas:
+        validate_parameters(schema, params, partial=partial)
     if operation == EMBEDDINGS and "task" in settings:
         ai_config._string(settings["task"], "task")
     if settings.get("cache", {}).get("ttl_seconds") == 0:
@@ -339,18 +362,10 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         provenance[f"fixed_query.{key}"] = "operation" if key in policy.get("fixed_query", {}) else "api"
     if choice.request_model:
         provenance["request_model"] = "routed_via" if choice.provider != choice.transport else "model"
-    resolved = Resolution(
+    return Resolution(
         choice, api["endpoint"], fixed, settings, params, provenance, deepcopy(schemas), deepcopy(api),
-        deepcopy(supported), operation == EXTRACT and has_verbosity_policy(choice.model, model.get("parameter_schema", {})),
+        deepcopy(supported),
     )
-    text = settings.get("text", {})
-    if operation == EXTRACT and "verbosity" in text and not resolved.supports_verbosity(text["verbosity"], partial=partial):
-        del text["verbosity"]
-        del provenance["text.verbosity"]
-        if not text:
-            del settings["text"]
-            del provenance["text"]
-    return resolved
 
 
 def resolve(operation, *, caller=None, action=ACTION, provider=None, api=None,
