@@ -4299,10 +4299,7 @@ class TestExtractAI:
         )
 
     def test_model_id_additional_properties(self, saved_extract_schema_model):
-        """
-        Test non-explicitly passed properties, i.e. kwargs
-        This is set to specify a type of integer for the items in the array
-        """
+        """The saved Items column defines an array of integers."""
         df = wrangles.recipe.run(
             """
             wrangles:
@@ -4311,13 +4308,12 @@ class TestExtractAI:
                 api_key: ${OPENAI_API_KEY}
                 retries: 2
             """,
-            dataframe=pd.DataFrame({
-                "data": [
-                    "3.141 is pi, 2.718 is e",
-                ],
-            })
+            dataframe=pd.DataFrame({"data": ["The whole numbers are 3 and 2."]})
         )
-        assert 3 in df['Numbers'][0] or 2 in df['Numbers'][0]
+        numbers = df.at[0, "Numbers"]
+        assert isinstance(numbers, list), f"Expected Numbers to be a list, got {numbers!r}"
+        assert all(type(number) is int for number in numbers), numbers
+        assert sorted(numbers) == [2, 3]
 
     def test_model_id_named_output_single_column(self, saved_extract_schema_model):
         """

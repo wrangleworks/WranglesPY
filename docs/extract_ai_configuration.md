@@ -145,14 +145,15 @@ normalization requirements, or other behavior that applies to the complete
 extraction. The former `messages` parameter remains available as a compatibility
 alias but is no longer advertised in the recipe schema. Do not provide both.
 
-## Nullable output fields
+## Nullable Output Fields
 
 Defined output keys remain required so strict Structured Outputs always return
 the complete response shape. Top-level values are nullable by default, allowing
 the model to return JSON `null` when the input does not support a value. Named
-nested properties are non-null by default. Python
-represents that value as `None`; presentation layers such as WranglesXL may
-convert it to an empty cell or empty string at their serialization boundary.
+nested properties are non-null by default. A direct Python call returns `None`
+for a null field. Recipe output in `columns` format uses an empty string for
+that field and preserves a returned array as a list. WranglesXL may display
+the missing value as an empty cell.
 
 Nullable enums automatically include JSON `null`. In an Excel Enum cell, an
 unquoted `null` token means JSON `null`; combining it with `Nullable: FALSE` is

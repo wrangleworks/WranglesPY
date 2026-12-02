@@ -117,6 +117,33 @@ def test_extract_ai_recipe_array_without_items_accepts_scalar_values(monkeypatch
     assert result.at[0, "values"] == values
 
 
+@pytest.mark.parametrize("source,provider_value,expected_cell", [
+    ("The whole numbers are 3 and 2.", [3, 2], [3, 2]),
+    ("3.141 is pi, 2.718 is e", None, ""),
+], ids=["integer-array", "no-integer-evidence"])
+def test_saved_integer_array_schema_and_recipe_column(monkeypatch, source, provider_value, expected_cell):
+    saved = {"Columns": ["Find", "Type", "Items"], "Data": [["Numbers", "array", "integer"]]}
+    monkeypatch.setattr(extract._data, "model_content", lambda model_id: saved)
+    requests_sent = []
+
+    def post(**kwargs):
+        requests_sent.append(kwargs["json"])
+        return _Response({"output_text": json.dumps({"Numbers": provider_value})})
+
+    monkeypatch.setattr(extract._openai_responses._requests, "post", post)
+    frame = recipe.run(
+        {"wrangles": [{"extract.ai": {"model_id": "saved-integer-array", "api_key": "offline"}}]},
+        dataframe=pd.DataFrame({"data": [source]}),
+        variables={"applied_permission_group": None},
+    )
+    assert len(requests_sent) == 1
+    schema = requests_sent[0]["text"]["format"]["schema"]
+    assert "Numbers" in schema["required"]
+    assert set(schema["properties"]["Numbers"]["type"]) == {"array", "null"}
+    assert schema["properties"]["Numbers"]["items"] == {"type": "integer"}
+    assert frame.at[0, "Numbers"] == expected_cell
+
+
 @pytest.mark.parametrize("store", [None, False, True])
 def test_extract_ai_recipe_preserves_response_storage_override(monkeypatch, store):
     calls = []
