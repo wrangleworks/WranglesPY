@@ -59,7 +59,7 @@ The External API Registry (ExAPI Registry) defines the packaged defaults. [Regis
 | Local result-cache TTL | 3,600 seconds | Lifetime within one warm Python/Lambda process |
 
 Recipes and direct Python calls can override the first four settings for one
-call. A deployment can select a complete v4 ExAPI Registry by
+call. A deployment can select a complete v5 ExAPI Registry by
 setting `WRANGLES_AI_CONFIG`.
 
 Use `store: false` to opt out of Responses storage for a call. This setting is

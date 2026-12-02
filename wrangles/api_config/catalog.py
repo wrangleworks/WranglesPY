@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from .. import ai_config
 from .parameters import public_schema
-from .resolver import EMBEDDINGS, EXTRACT, _effective, _members, _default, choices, load_snapshot
+from .resolver import EMBEDDINGS, EXTRACT, _effective, _members, _default, caller_choices, choices, load_snapshot
 
 
 _CATALOG_FILENAME = "external_api_catalog.json"
@@ -23,8 +23,12 @@ def _public_choice(config, operation, choice, cell, policy):
             if "key_id" in binding:
                 item["key_id"] = binding["key_id"]
             break
-    if choice.status:
-        item["status"] = choice.status
+    item["status"] = choice.status
+    lifecycle = {"api": resolved.api_config}
+    if choice.model:
+        lifecycle["model"] = resolved.model_config
+    item["lifecycle"] = {kind: {key: record[key] for key in ("status", "date_added", "date_updated", "replacement") if key in record}
+                         for kind, record in lifecycle.items()}
     item["defaults"] = {key: resolved.defaults[key] for key in (
         "decimals", "default_concurrency", "request_timeout_seconds", "retries", "include_raw_response"
     ) if key in resolved.defaults}
@@ -55,6 +59,8 @@ def _public_choice(config, operation, choice, cell, policy):
         verbosity = resolved.defaults.get("text", {}).get("verbosity")
         if "verbosity" in public_fields and verbosity is not None:
             item["defaults"]["text"] = {"verbosity": verbosity}
+    if operation == "notes" and "reasoning" in public_fields and "reasoning" in resolved.defaults:
+        item["defaults"]["reasoning"] = {"effort": resolved.defaults["reasoning"]["effort"]}
     if operation == EMBEDDINGS and "task" in public_fields and "task" in resolved.defaults:
         item["defaults"]["task"] = resolved.defaults["task"]
     return item
@@ -72,14 +78,18 @@ def export_catalog(snapshot=None):
             if not definition["actions"]:
                 continue
             actions = {}
-            operations[operation] = {"actions": actions}
             for action in definition["actions"]:
                 cell, policy = _members(config, operation, name, action)
-                options = choices(config, operation, policy, action)
-                entry = {"choices": [_public_choice(config, operation, option, cell, policy) for option in options
-                                     if option.status != "retired"]}
+                options = caller_choices(choices(config, operation, policy, action), cell)
+                if not options:
+                    continue
+                entry = {"choices": [_public_choice(config, operation, option, cell, policy) for option in options]}
+                if cell.get("saved_model_replacements"):
+                    entry["saved_model_replacements"] = dict(cell["saved_model_replacements"])
                 entry["default_selection"] = _default(options, cell["default_selection"]).selection()
                 actions[action] = entry
+            if actions:
+                operations[operation] = {"actions": actions}
     return {"schema_version": snap.version, "package_version": version("wrangles"),
             "configuration": {"source": snap.source, "version": snap.version, "revision": snap.revision},
             "callers": callers}

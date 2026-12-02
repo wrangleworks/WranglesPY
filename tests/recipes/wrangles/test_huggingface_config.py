@@ -18,7 +18,7 @@ def configured_huggingface(monkeypatch, tmp_path):
     provider = config["providers"]["huggingface"]
     provider["apis"]["hf_inference"]["endpoint"] = "https://hf.example/models/"
     provider["models"]["org/task-model"] = {
-        "status": "deprecated",
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "deprecated",
         "defaults": {"parameters": {"max_length": 20, "do_sample": True}},
     }
     config["operations"]["huggingface"]["defaults"]["request_timeout_seconds"] = 17

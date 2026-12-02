@@ -53,6 +53,14 @@ def configured_ai(monkeypatch, tmp_path):
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
     ai_config.clear_cache()
     config = ai_config.load()
+    for provider, names in (("openai", ["private-embedding-model"]),
+                            ("jina", ["private-jina-model"]),
+                            ("google", ["custom-model", "private-google-model"])):
+        for name in names:
+            config["providers"][provider]["models"][name] = {
+                "status": "active", "date_added": "2026_12_01", "date_updated": "2026_12_01",
+                "apis": ["generate_content" if provider == "google" else "embeddings"],
+            }
     config["operations"]["embeddings"]["actions"]["run"]["defaults"].update({
         "default_concurrency": 1,
         "request_timeout_seconds": 7.25,
@@ -304,7 +312,7 @@ def test_embeddings_model_dimensions_default_and_explicit_override(configured_ai
 def test_embeddings_selects_configured_jina_model_and_task(configured_ai, embedding_transport):
     config, save = configured_ai
     config["providers"]["jina"]["models"]["configured-jina-model"] = {
-        "status": "active", "apis": ["embeddings"],
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active", "apis": ["embeddings"],
         "defaults": {"task": "retrieval.passage", "dimensions": 3},
     }
     config["callers"]["wranglespy"]["operations"]["embeddings"]["actions"]["run"]["default_selection"].update(provider="jina", model="configured-jina-model")
@@ -399,7 +407,8 @@ def test_embeddings_forward_supported_request_defaults(configured_ai, embedding_
 def test_embeddings_warns_once_per_operation_not_per_batch(configured_ai, embedding_transport, caplog):
     config, save = configured_ai
     config["providers"]["openai"]["models"]["old-embedding-model"] = {
-        "status": "deprecated", "default_for": [],
+        "apis": ["embeddings"],
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "deprecated", "default_for": [],
     }
     save()
     for _ in range(2):
@@ -517,6 +526,9 @@ def test_google_retrieval_uses_config_at_sdk_boundary(configured_ai, google_tran
     (None, "gemini-3.5-flash", "minimal"),
     ("gemini-3.6-flash", "gemini-3.6-flash", "minimal"),
     ("gemini-3.8-flash", "gemini-3.8-flash", "low"),
+    ("gemini-4-carbon", "gemini-4-carbon", "low"),
+    ("gemini-4-neon", "gemini-4-neon", "low"),
+    ("gemini-4-hydrogen", "gemini-4-hydrogen", "low"),
 ])
 def test_google_packaged_defaults_omit_temperature(google_transport, monkeypatch, model, expected_model, thinking_level):
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
@@ -527,7 +539,7 @@ def test_google_packaged_defaults_omit_temperature(google_transport, monkeypatch
         )
         assert google_transport["requests"][0]["model"] == expected_model
         assert "temperature" not in google_transport["requests"][0]["config"]
-        assert google_transport["requests"][0]["config"]["thinking_config"] == {"thinking_level": thinking_level}
+        assert google_transport["requests"][0]["config"]["thinking_config"] == {"thinking_level": thinking_level.upper()}
         assert google_transport["clients"][0]["http_options"]["timeout"] == 10000
         assert google_transport["clients"][0]["http_options"]["retry_options"]["attempts"] == 1
         assert result["error"] is None
@@ -645,7 +657,7 @@ def test_google_closes_client_when_request_fails(configured_ai, monkeypatch):
 @pytest.mark.parametrize("direct_client", [False, True])
 def test_google_deprecated_warning_per_operation(configured_ai, google_transport, caplog, direct_client):
     config, save = configured_ai
-    config["providers"]["google"]["models"]["old-google-model"] = {"status": "deprecated", "default_for": []}
+    config["providers"]["google"]["models"]["old-google-model"] = {"date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "deprecated", "default_for": []}
     save()
     urls = ["https://product.example/one", "https://product.example/two"]
     if direct_client:
@@ -671,39 +683,36 @@ def test_retrieval_preserves_generic_client_interface(configured_ai, monkeypatch
 
 
 @pytest.mark.parametrize("caller", ["client", "python", "recipe"])
-def test_google_explicit_unlisted_model_does_not_require_model_defaults(google_transport, monkeypatch, caller):
+def test_google_explicit_unlisted_model_fails_before_transport(google_transport, monkeypatch, caller):
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
     ai_config.clear_cache()
     model = "models/unlisted-google-model"
-    try:
+    with pytest.raises(ValueError, match="Unknown model"):
         if caller == "client":
-            result = gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
+            gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
                 "https://product.example/one", model_id=model, output_format="json",
             )
         elif caller == "python":
-            result = search.retrieve_link_content(
+            search.retrieve_link_content(
                 "https://product.example/one", model_id=model,
                 client_config={"api_key": "fake-key"},
             )
         else:
-            result = wrangles.recipe.run(
+            wrangles.recipe.run(
                 {"wrangles": [{"search.retrieve_link_content": {
                     "input": "url", "output": "page", "api_key": "fake-key", "model_id": model,
                 }}]},
                 dataframe=pd.DataFrame({"url": ["https://product.example/one"]}),
             )["page"].iloc[0][0]
-        assert result["error"] is None
-        assert result["extracted_content"] == {"name": "Synthetic"}
-        request = google_transport["requests"][0]
-        assert request["model"] == model
-        assert request["config"].get("temperature") is None
-    finally:
-        ai_config.clear_cache()
+    assert google_transport["requests"] == []
 
 
-@pytest.mark.parametrize("model", ["gemini-3.8-flash", "models/gemini-3.8-flash"])
+@pytest.mark.parametrize("model,level", [
+    ("gemini-3.8-flash", "low"), ("models/gemini-3.8-flash", "low"),
+    ("gemini-4-carbon", "high"), ("gemini-4-neon", "xhigh"), ("gemini-4-hydrogen", "xhigh"),
+])
 @pytest.mark.parametrize("custom_endpoint", [False, True])
-def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, model, custom_endpoint):
+def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, model, level, custom_endpoint):
     """Exercise the installed SDK's URL construction without sending a request."""
     import httpx
     from google import genai
@@ -711,13 +720,14 @@ def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, mo
     from google.genai import _api_client
 
     config, save = configured_ai
+    registry_id = model.removeprefix("models/")
     base_url = "https://proxy.example/google" if custom_endpoint else "https://generativelanguage.googleapis.com"
     version = "v1" if custom_endpoint else "v1beta"
     config["providers"]["google"]["apis"]["generate_content"]["endpoint"] = base_url
     config["operations"]["search.retrieve_link_content"]["defaults"]["api_version"] = version
     config["operations"]["search.retrieve_link_content"]["defaults"].pop("temperature")
-    config["providers"]["google"]["models"]["gemini-3.8-flash"]["defaults"]["temperature"] = 0.17
-    config["providers"]["google"]["models"]["gemini-3.8-flash"]["defaults"]["max_output_tokens"] = 500
+    config["providers"]["google"]["models"][registry_id]["defaults"]["temperature"] = 0.17
+    config["providers"]["google"]["models"][registry_id]["defaults"]["max_output_tokens"] = 500
     save()
     requests_sent = []
     clients = []
@@ -739,17 +749,17 @@ def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, mo
     try:
         result = gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
             "https://product.example/one", model_id=model, output_format="json",
-            thinking_level="low", request_timeout_seconds=2, seed=19, maxOutputTokens=321,
+            thinking_level=level, request_timeout_seconds=2, seed=19, maxOutputTokens=321,
         )
         assert result["error"] is None
         assert result["extracted_content"] == {"name": "Synthetic"}
         assert len(requests_sent) == 1
         assert requests_sent[0].method == "POST"
-        assert str(requests_sent[0].url) == f"{base_url}/{version}/models/gemini-3.8-flash:generateContent"
+        assert str(requests_sent[0].url) == f"{base_url}/{version}/models/{registry_id}:generateContent"
         config_sent = json.loads(requests_sent[0].content)["generationConfig"]
         assert config_sent["temperature"] == 0.17
         thinking = config_sent["thinkingConfig"]
-        assert thinking.get("thinkingLevel", thinking.get("thinking_level")) == "LOW"
+        assert thinking.get("thinkingLevel", thinking.get("thinking_level")) == level.upper()
         assert config_sent["seed"] == 19
         assert config_sent["maxOutputTokens"] == 321
         assert requests_sent[0].headers["X-Server-Timeout"] == "2"
@@ -922,3 +932,17 @@ def test_callers_resolve_concurrency_and_preserve_explicit_threads(
                 "https://product.example/one", client_config={"api_key": "fake-key"}, **options,
             )
     assert workers == [1, 3]
+
+
+@pytest.mark.parametrize("model,level,error", [
+    ("gemini-4-carbon", "xhigh", "thinking_level"),
+    ("gemini-4-neon", "minimal", "thinking_level"),
+    ("gemini-4-hydrogen", "minimal", "thinking_level"),
+    ("gemini-4-argon", "low", "Unknown model"),
+])
+def test_gemini_selections_fail_before_sdk_transport(google_transport, model, level, error):
+    with pytest.raises(ValueError, match=error):
+        gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
+            "https://product.example/one", model_id=model, thinking_level=level,
+        )
+    assert google_transport["requests"] == []

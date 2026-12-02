@@ -119,6 +119,7 @@ def translate(
     if source_language is not None:
         language_kwargs['source_language'] = source_language
     resolved = _api_config.resolve('translate', provider=provider, api=api, parameters=language_kwargs)
+    resolved.warn_if_deprecated()
     source = resolved.parameters.get('source_language')
     target = resolved.parameters['target_language']
     _logging.info(f": Translating {len(json_data)} records :: {source} -> {target}")

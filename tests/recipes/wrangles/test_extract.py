@@ -4260,90 +4260,17 @@ class TestExtractAI:
         ])
         assert matches >= 1
 
-    def test_ai_pre_gpt5_reasoning_rejected_and_verbosity_ignored(self, caplog):
-        """The recipe reports provider errors instead of dropping reasoning."""
-        with caplog.at_level(logging.WARNING, logger="wrangles.extract"):
-            df = wrangles.recipe.run(
-                """
-                wrangles:
-                - extract.ai:
-                    model: gpt-4o-mini
-                    api_key: ${OPENAI_API_KEY}
-                    timeout: 60
-                    retries: 2
-                    reasoning:
-                      effort: low
-                    verbosity: low
-                    output:
-                      length:
-                        type: string
-                        description: >-
-                          Any length measurement found in the text,
-                          e.g. 25mm
-                """,
-                dataframe=pd.DataFrame({
-                    "data": ["wrench 25mm", "6m cable"],
-                })
-            )
-        assert all('OpenAI API error' in value and 'reasoning' in value for value in df['length'])
-        assert "Ignoring 'reasoning' parameter" not in caplog.text
-        assert "Ignoring 'verbosity' parameter" in caplog.text
-
-    def test_ai_invalid_model_fails_recipe(self):
-        """
-        Test that a non-existent model fails the recipe after
-        validating the shared model configuration on the first row.
-        """
-        with pytest.raises(
-            ValueError,
-            match="OpenAI model 'gpt-totally-fake-model' does not exist or is not accessible",
-        ):
+    @pytest.mark.parametrize("selection,error", [
+        ({"model": "gpt-4o-mini", "reasoning": "low", "verbosity": "low"}, "gpt-4o-mini is retired"),
+        ({"model": "gpt-totally-fake-model"}, "Unknown model 'gpt-totally-fake-model'"),
+        ({"url": "https://api.openai.com/v1/chat/completions"}, "chat_completions is retired"),
+    ])
+    def test_ai_unavailable_selection_fails_recipe(self, selection, error):
+        with pytest.raises(ValueError, match=error):
             wrangles.recipe.run(
-                """
-                wrangles:
-                - extract.ai:
-                    model: gpt-totally-fake-model
-                    api_key: ${OPENAI_API_KEY}
-                    retries: 0
-                    output:
-                      length:
-                        type: string
-                        description: Any length measurement found in the text
-                """,
-                dataframe=pd.DataFrame({
-                    "data": ["wrench 25mm", "6m cable"],
-                })
+                {"wrangles": [{"extract.ai": {"api_key": "unused", "input": "data", "output": "length", **selection}}]},
+                dataframe=pd.DataFrame({"data": ["wrench 25mm"]}),
             )
-
-    def test_ai_legacy_chat_completions_endpoint(self):
-        """
-        Test extract.ai using the legacy Chat Completions endpoint
-        via the `url` override, instead of the default Responses API
-        """
-        df = wrangles.recipe.run(
-            """
-            wrangles:
-            - extract.ai:
-                api_key: ${OPENAI_API_KEY}
-                seed: 1
-                retries: 2
-                url: https://api.openai.com/v1/chat/completions
-                output:
-                  length:
-                    type: string
-                    description: >-
-                      Any length measurement found in the text,
-                      such as cm, m, ft, mm, etc.
-            """,
-            dataframe=pd.DataFrame({
-                "data": ["wrench 25mm", "6m cable"],
-            })
-        )
-        matches = sum([
-            df['length'][0] == '25mm',
-            df['length'][1] == '6m',
-        ])
-        assert matches >= 1
 
     def test_model_id(self, saved_extract_schema_model):
         """

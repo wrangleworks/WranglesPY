@@ -453,49 +453,12 @@ def test_extract_ai_properties_list():
     )
     assert isinstance(result, list) and 'unit' in result[0]
 
-def test_extract_ai_pre_gpt5_model():
-    """
-    Test using python api for extract.ai
-    with a model that rejects the default reasoning setting
-    """
-    result = wrangles.extract.ai(
-        "yellow square",
-        api_key=os.environ['OPENAI_API_KEY'],
-        model="gpt-4o-mini",
-        output={
-            "Colors": {
-                "type": "string",
-                "description": "Any colors found in the input"
-            }
-        },
-        retries=2
-    )
+@pytest.mark.parametrize("tuning", [{}, {"reasoning": {"effort": "low"}, "verbosity": "low"}])
+def test_extract_ai_pre_gpt5_model(tuning):
+    with pytest.raises(ValueError, match="gpt-4o-mini is retired"):
+        wrangles.extract.ai("yellow square", api_key="unused", model="gpt-4o-mini",
+                            output={"Colors": {"type": "string"}}, **tuning)
 
-    assert 'OpenAI API error' in result['Colors']
-    assert 'reasoning' in result['Colors']
-
-def test_extract_ai_pre_gpt5_model_explicit_reasoning_and_verbosity(caplog):
-    """The provider rejects unsupported reasoning; verbosity is still omitted."""
-    with caplog.at_level(logging.WARNING, logger="wrangles.extract"):
-        result = wrangles.extract.ai(
-            "yellow square",
-            api_key=os.environ['OPENAI_API_KEY'],
-            model="gpt-4o-mini",
-            reasoning={"effort": "low"},
-            verbosity="low",
-            output={
-                "Colors": {
-                    "type": "string",
-                    "description": "Any colors found in the input"
-                }
-            },
-            retries=2
-        )
-
-    assert 'OpenAI API error' in result['Colors']
-    assert 'reasoning' in result['Colors']
-    assert "Ignoring 'reasoning' parameter" not in caplog.text
-    assert "Ignoring 'verbosity' parameter" in caplog.text
 
 ### Format Split Tests
 def test_format_split_skip_empty_true():  

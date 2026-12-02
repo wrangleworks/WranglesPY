@@ -335,7 +335,7 @@ def embeddings(
     if policy["protocol"] != "embeddings":
         raise ValueError("Embedding requests require the 'embeddings' protocol.")
     model = policy["model"]
-    _ai_config.warn_if_deprecated(model, provider)
+    _ai_config.warn_if_deprecated(model, provider, api=policy["protocol"])
     batch_size = policy["batch_size"] if batch_size is None else batch_size
     threads = policy["default_concurrency"] if threads is None else threads
     retries = policy["retries"] if retries is None else retries

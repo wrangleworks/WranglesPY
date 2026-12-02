@@ -235,7 +235,7 @@ def ai(
     :param verbosity: (Optional) Responses API text verbosity. Defaults to "low" \
         for models that support low verbosity.
     :param provider: (Optional) AI provider. Currently only "openai" is supported.
-    :param protocol: (Optional) API protocol: "responses" or legacy "chat_completions".
+    :param protocol: (Optional) API protocol. The packaged ExAPI Registry uses "responses".
     :param store: (Optional) Whether OpenAI may store Responses. Defaults to True.
     :param metadata: (Optional) OpenAI log labels, such as recipe_name and wrangles_user.
         Up to 16 string pairs, with keys up to 64 and values up to 512 characters.
@@ -343,8 +343,7 @@ def ai(
         _validate_ai_endpoint(resolved.choice.api, url, web_search)
     model, provider, protocol = resolved.choice.request_model, resolved.choice.transport, resolved.choice.api
     url = url or resolved.endpoint
-    if resolved.choice.status == "deprecated":
-        _ai_config._warn_deprecated(model, provider)
+    resolved.warn_if_deprecated()
     threads, timeout, retries = policy["default_concurrency"], policy["request_timeout_seconds"], policy["retries"]
     strict, store = policy["strict"], policy["store"]
     cache_policy = _ai_cache.resolve_policy(

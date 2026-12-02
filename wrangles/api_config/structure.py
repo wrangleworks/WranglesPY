@@ -1,9 +1,11 @@
 """External API Registry schema and the provider interfaces supported by each action."""
 
+from datetime import date
+
 from jsonschema import Draft202012Validator
 
 
-CURRENT_SCHEMA_VERSION = 4
+CURRENT_SCHEMA_VERSION = 5
 
 _NAME = {"type": "string", "minLength": 1, "pattern": r"^\S+$"}
 _NAMES = {"type": "array", "uniqueItems": True, "items": _NAME}
@@ -53,17 +55,20 @@ def _registry_schema():
         "credential_sources": _CREDENTIAL_SOURCES, "defaults": _DEFAULTS,
     }, ("provider", "protocol", "credential_sources"))
     settings = {"defaults": _DEFAULTS, "parameter_schema": {"type": "object"}}
+    date = {"type": "string", "pattern": "^[0-9]{4}_[0-9]{2}_[0-9]{2}$"}
+    lifecycle = {"status": {"enum": ["active", "deprecated", "retired"]}, "date_added": date, "date_updated": date}
     api = _object({
-        **settings, "endpoint": _NAME, "fixed_query": _mapping({"type": "string"}),
+        **lifecycle, "replacement": _NAME, **settings, "endpoint": _NAME, "fixed_query": _mapping({"type": "string"}),
         "public_parameters": _NAMES, "public_definitions": _NAMES,
-    }, ("endpoint",))
+    }, ("endpoint", *lifecycle))
     model = _object({
         **settings, **_NO_BINDING_METADATA, "protocol_defaults": _mapping(_DEFAULTS), "apis": _NAMES,
-        "status": {"enum": ["active", "deprecated", "retired"]},
+        **lifecycle, "replacement": _NAME,
         "routed_via": _object({"provider": _NAME, "api": _NAME, "request_model": _NAME},
                               ("provider", "api", "request_model")),
-    }, ("status",), extras=True)
-    cell = _object({**settings, "default_selection": _SELECTION}, ("default_selection",))
+    }, lifecycle, extras=True)
+    cell = _object({**settings, "default_selection": _SELECTION, "models": {**_NAMES, "minItems": 1},
+                    "saved_model_replacements": _mapping(_NAME)}, ("default_selection",))
     policy = _object({**settings, "compatible_apis": {"type": "array", "minItems": 1,
                       "uniqueItems": True, "items": binding}, "fixed_query": _mapping({"type": "string"})},
                      ("compatible_apis",))
@@ -92,3 +97,16 @@ def validate_structure(config):
     if error:
         location = ".".join(map(str, error.absolute_path)) or "configuration"
         raise ValueError(f"Invalid ExAPI Registry at {location} ({error.validator}).")
+    for provider, policy in config["providers"].items():
+        for group in ("apis", "models"):
+            for name, entry in policy.get(group, {}).items():
+                for field in ("date_added", "date_updated"):
+                    try:
+                        date.fromisoformat(entry[field].replace("_", "-"))
+                    except ValueError:
+                        raise ValueError(f"Invalid calendar date at {provider}.{group}.{name}.{field}.") from None
+                if entry["date_updated"] < entry["date_added"]:
+                    raise ValueError(f"{provider}.{group}.{name}.date_updated precedes date_added.")
+                target = entry.get("replacement")
+                if target is not None and (target == name or target not in policy[group]):
+                    raise ValueError(f"{provider}.{group}.{name}.replacement must name another registered {group[:-1]}.")

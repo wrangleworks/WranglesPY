@@ -1,6 +1,6 @@
 # AI Model Configuration
 
-The **External API Registry** (ExAPI Registry) defines model settings and caller selections. The **External API Catalog** (ExAPI Catalog) publishes the available choices for each caller. To customize this package, copy the complete v4 YAML, set `WRANGLES_AI_CONFIG` to its path, and call `wrangles.ai_config.clear_cache()` after editing it. [Registry YAML](../external_api_config/external_api_registry.yml) · [Catalog JSON](../external_api_config/external_api_catalog.json) · [Configuration guide](api_configuration.md)
+The **External API Registry** (ExAPI Registry) defines model settings and caller selections. The **External API Catalog** (ExAPI Catalog) publishes the available choices for each caller. To customize this package, copy the complete v5 YAML, set `WRANGLES_AI_CONFIG` to its path, and call `wrangles.ai_config.clear_cache()` after editing it. [Registry YAML](../external_api_config/external_api_registry.yml) · [Catalog JSON](../external_api_config/external_api_catalog.json) · [Configuration guide](api_configuration.md)
 
 ## Providers, Models, and Operations
 
@@ -14,18 +14,23 @@ and are independent of request URLs in `apis.<api>.endpoint`.
 The following excerpt shows the extraction settings in a complete ExAPI Registry.
 
 ```yaml
-version: 4
+version: 5
 providers:
   openai:
     apis:
       responses:
+        status: active
+        date_added: "2026_08_12"
+        date_updated: "2026_12_01"
         endpoint: https://api.openai.com/v1/responses
     models:
       gpt-6-luna:
         status: active
+        date_added: "2026_09_26"
+        date_updated: "2026_12_02"
         applications: [data_extraction, description_writing]
         apis: [responses]
-        default_for: [global, test, generate.ai]
+        default_for: []
         defaults:
           reasoning:
             effort: none
@@ -57,32 +62,13 @@ callers:
             default_selection: {provider: openai, api: responses, model: gpt-6-luna}
 ```
 
-`status` is `active`, `deprecated`, or `retired`. It describes the model's status
-in this ExAPI Registry, not a live availability check against the provider. A model
-can serve several roles through `default_for`; each role has one default within
-a provider. Retired entries cannot hold default roles. Deprecated entries remain
-usable, including through default roles. Explicit model selection remains available
-for compatibility, including unlisted custom
-models and dated snapshots. Provider errors still determine actual availability.
-Selecting a deprecated model logs a warning naming its provider and model, then
-continues normally. This also applies to configured defaults, saved definitions,
-and tests. The warning is issued once per operation, outside row and retry loops;
-reading or resolving the ExAPI Registry does not emit warnings.
+Every API and model has a lifecycle status and two quoted Registry dates. The caller checks the selected API and model before contacting the provider. A deprecated selection can run and produces one warning per invocation. Retired selections disappear from the ExAPI Catalog. A retired or unregistered ID fails, including an unregistered dated model ID. Register each supported snapshot explicitly to inherit settings from its base model. [Lifecycle and dates](api_configuration.md#api-and-model-lifecycle)
 
-The `global` and opt-in `test` roles remain available for generation. Extraction and general embeddings select their default model from the caller's action. GitHub extraction tests can use a complete `WRANGLES_AI_CONFIG` replacement to select a different model.
+The packaged `generate.ai` and `test` roles select `gpt-6.1-terra` at `none`. The `global` role selects `gpt-6.2-sol` at `low`. Generation uses the global default automatically only when both its explicit model and its operation role are absent. Extraction and embeddings use their caller’s action selection.
 
 Model parameter schemas declare the reasoning, verbosity and embedding task choices an editor can display. A finite `enum` lists the choices. A `false` property schema marks an unsupported option. Provider availability is checked when making a request.
 
-Use `protocol_defaults` for tuning that applies only to a specific protocol:
-
-```yaml
-gpt-4o-mini:
-  status: active
-  default_for: []
-  protocol_defaults:
-    chat_completions:
-      temperature: 0.2
-```
+Use `protocol_defaults.<api>` for model tuning that applies to one provider API.
 
 ## Resolution and Overrides
 
@@ -91,9 +77,7 @@ Endpoint overrides remain available in APIs that already expose them.
 
 Packaged operations default to one additional retry after the first attempt,
 except Gemini URL retrieval, which defaults to no retries. Set `retries: 0`
-to disable retries. Temperature is model-specific: modern OpenAI
-models and Gemini URL retrieval leave it unset, while legacy GPT-4o Chat Completions
-keeps `0.2`. Unset temperature uses the provider's default (`1.0` for Gemini 3).
+to disable retries. The packaged OpenAI and Gemini inference defaults leave temperature to the provider.
 
 For extraction, an explicit `model` overrides the saved model for that call. Omitting it preserves the saved model, then falls back to the caller's selection. Both tuning and runtime defaults are resolved for that
 selected model before applying explicit caller overrides.
@@ -103,16 +87,13 @@ nested form `reasoning: {effort: none}`. Direct Python calls likewise accept
 the object form before resolving overrides; nested objects retain their other
 reasoning options.
 Explicit reasoning takes precedence over saved reasoning, which takes precedence
-over configured reasoning. Extraction defaults to `none` for every model,
-including unlisted and future models. Reasoning is always sent to the provider;
-unsupported settings produce a provider error instead of silently applying the
-provider default. Extraction checks verbosity against the API, model, operation and
+over configured reasoning. Luna and Terra default to `none`. Sol 6.2 and Astra 6.2 default to `low`. For a registered PY selection, explicit reasoning is passed to the provider. Extraction checks verbosity against the API, model, operation and
 caller parameter schemas. If a rule excludes `low`, both the ExAPI Catalog
 and the default request omit the `low` fallback. A configured or explicit
 `medium` still applies when the schemas allow it. A caller can require
 verbosity. The resolver checks that requirement and any conditions on reasoning
 after combining the Registry defaults, saved reasoning and explicit arguments.
-Saved `ReasoningEffort` accepts a string, including extended efforts such as `high`. The XL editor limits new explicit choices to its supported `none` and `low`. Extraction reads the first populated saved model setting in this order: `GPTModel`, `AIModel`, `model`, `GPTModelName`.
+Saved `ReasoningEffort` accepts a string, including extended efforts such as `high`. The XL caller's authoring policy offers `none` and `low`. Existing saved runs preserve their effort. Extraction reads the first populated saved model setting in this order: `GPTModel`, `AIModel`, `model`, `GPTModelName`.
 
 The config loader rejects malformed declarations, conflicting default roles,
 and configured enum defaults outside declared supported values. It does not
@@ -170,16 +151,7 @@ OpenAI uses complete request URLs in `providers.openai.apis.<api>.endpoint`, inc
 `/v1/chat/completions`, and `/v1/embeddings` on `api.openai.com`.
 Provider documentation links are not request endpoints.
 
-The public `openai.chatGPT` wrapper has been removed. Legacy Chat Completions
-remains available through `extract.ai(protocol="chat_completions")`. Extraction
-resolves configuration once per operation and uses a private transport for its
-individual rows.
-
-The packaged OpenAI model reasoning defaults are `none`. Extraction and
-generation inherit those model settings without an operation-level reasoning
-override, so configured model defaults remain effective. Extraction also sends
-`none` when an unlisted model has no configured effort. Explicit caller and
-saved-definition settings retain their precedence.
+The packaged Registry retires Chat Completions, `gpt-4o` and `gpt-4o-mini`. Use Responses for extraction and generation. PY can explicitly select `gpt-6.2-astra` at `low` for either operation. Registered GPT-5 and plain Sol and Astra 6 models can run with a warning. The packaged Notes `summarize` binding selects `gpt-6.2-sol` at `low`. API-Core’s saved Notes Writer recipe has its own explicit selection. Its update is tracked separately. [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
 Generation remains unreleased. Its existing direct-Python and recipe strictness
 defaults are represented by `strict` and `recipe_strict`, respectively.
@@ -197,8 +169,7 @@ The ExAPI Registry records Jina v5's `task` enum on the model: `retrieval.query`
 default is `text-matching`, matching the provider's documented default. Use
 `retrieval.passage` for indexed documents and `retrieval.query` for search queries;
 explicit caller `task` overrides the model default. Validation uses the selected
-model's configured enum. Uncataloged older Jina models retain their existing task
-validation, including v3's `separation` value. See the
+model's configured enum. The registered `jina-embeddings-v3` accepts `separation` and leaves its task unset by default. See the
 [Jina API schema](https://api.jina.ai/openapi.json) for model-specific values.
 
 ### Google Gemini
@@ -208,8 +179,7 @@ URL-context tools. Its packaged settings explicitly select
 `thinking_level: minimal`, `request_timeout_seconds: 10`, and `retries: 0`.
 The Google SDK dependency requires version `1.64.0` or later for these controls.
 Use `model_id` to select another model, such as `gemini-3.6-flash`, and
-`thinking_level` to override the configured thinking level. The wrapper accepts
-`minimal`, `low`, `medium`, and `high`; actual support depends on the model.
+`thinking_level` to override the configured thinking level. The Registry also lists Gemini 4 Carbon, Neon and Hydrogen for explicit selection at `low`. All three accept `medium` and `high`. Neon and Hydrogen also accept `xhigh`. The default migration and live comparison are tracked in [#1317](https://github.com/wrangleworks/WranglesPY/issues/1317).
 Explicit `request_timeout_seconds` overrides the configured deadline.
 
 The deadline covers one URL's provider request, including all configured retries.
@@ -247,8 +217,7 @@ ordered criteria, and `ai.true_false` returns the probability that a statement
 is true. `ai.decisions` (alias: `ai.answers`) answers any combination of these question types together.
 They use Typesafe's `systemone` protocol at
 `https://api.typesafe.ai/v1/systemone`, with `jev-1.13.0` as their pinned default
-model. The three typed operations have their own model roles. Composite decisions use the caller’s `run` selection. Explicit unlisted Typesafe model names
-remain available. Typesafe remains the packaged default provider; select
+model. The three typed operations have their own model roles. Composite decisions use the caller’s `run` selection. Register additional Typesafe model IDs before selecting them. Typesafe remains the packaged default provider; select
 `provider: openrouter` to use Microsoft Decision as described below. Adding
 another provider to the ExAPI Registry alone does not implement an adapter for it.
 
@@ -287,6 +256,8 @@ providers:
     models:
       microsoft-decision-1:
         status: active
+        date_added: "2026_11_11"
+        date_updated: "2026_11_27"
         routed_via:
           provider: openrouter
           api: decisions
@@ -294,6 +265,9 @@ providers:
   openrouter:
     apis:
       decisions:
+        status: active
+        date_added: "2026_11_11"
+        date_updated: "2026_11_27"
         endpoint: https://openrouter.ai/api/alpha/decisions
 ```
 
@@ -313,7 +287,7 @@ Microsoft example and the provider's input and response requirements.
 ### Hugging Face
 
 Hugging Face's generic task wrangle retains its required explicit `model`:
-different tasks cannot share one model default. Its operation declares
+register each supported ID under `providers.huggingface.models`. The packaged example is `facebook/bart-large-cnn`. Its operation declares
 `requires_model: true`, and model entries can supply task-specific `parameters`
 and lifecycle status. Explicit parameters override configured values. Requests
 use the configured HF Inference base plus the model ID, currently

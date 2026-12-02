@@ -3,13 +3,13 @@
 For a task-oriented introduction to defining attributes in Excel or directly
 in recipe YAML, see [`extract_ai_user_guide.md`](extract_ai_user_guide.md).
 
-The **External API Registry** (ExAPI Registry) supplies the packaged defaults and base prompt. Set `WRANGLES_AI_CONFIG` to a complete v4 replacement to customize them. [Registry YAML](../external_api_config/external_api_registry.yml) · [AI model configuration](ai_configuration.md)
+The **External API Registry** (ExAPI Registry) supplies the packaged defaults and base prompt. Set `WRANGLES_AI_CONFIG` to a complete v5 replacement to customize them. [Registry YAML](../external_api_config/external_api_registry.yml) · [AI model configuration](ai_configuration.md)
 
 ## Runtime Defaults
 
 - Provider: `openai`
 - Protocol: `responses`
-- Model: `gpt-6-luna` (also the default for `generate.ai`)
+- Model: `gpt-6-luna`
 - Default worker concurrency (`default_concurrency`): 32 per `extract.ai` call
 - Network timeout per HTTP attempt: 12 seconds
 - Retries: 1 additional attempt per row after a retryable failure
@@ -63,8 +63,7 @@ reuse each other's cached results. Use `cache: false` only when a fresh
 request is needed for diagnosis, and keep caching enabled for normal runs.
 
 The `store` option applies to the Responses path and does not select the API
-protocol or create Agents SDK workflow traces. The Chat Completions
-compatibility path does not forward this option.
+protocol or create Agents SDK workflow traces. The packaged ExAPI Registry retires Chat Completions.
 
 ## Recipe and user labels in OpenAI logs
 
@@ -115,8 +114,7 @@ characters and values up to 512 characters; see the
 Automatically discovered labels are shortened to 512 characters if needed;
 invalid explicit metadata fails before any OpenAI request.
 
-Metadata is forwarded with both Responses and Chat Completions requests and
-is separate from model instructions. Stored Responses logs show the labels
+The Responses request carries metadata separately from its model instructions. Stored Responses logs show the labels
 when response storage is enabled. Effective metadata is part of the local
 result-cache identity, so changing a label causes a cache miss. It does not
 change the OpenAI prompt-cache key or enable workflow tracing.

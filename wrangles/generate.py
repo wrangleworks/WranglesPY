@@ -202,7 +202,9 @@ def ai(
     if policy["provider"] != "openai" or policy["protocol"] != "responses":
         raise ValueError("generate.ai supports only the openai provider and responses protocol.")
     model = policy["model"]
-    _ai_config.warn_if_deprecated(model, provider="openai")
+    if url and "/chat/completions" in url:
+        raise ValueError("generate.ai requires a Responses URL. Use openai/responses.")
+    _ai_config.warn_if_deprecated(model, provider="openai", api=policy["protocol"])
     threads = threads if threads is not None else policy["default_concurrency"]
     timeout = timeout if timeout is not None else policy["request_timeout_seconds"]
     retries = retries if retries is not None else policy["retries"]

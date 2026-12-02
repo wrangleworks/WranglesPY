@@ -63,7 +63,7 @@ def test_extract_ai_uses_responses_structured_outputs(monkeypatch, caplog):
                     "examples": ["25mm"],
                 }
             },
-            model="gpt-5-mini",
+            model="gpt-5.4-mini",
             seed=1,
             threads=1,
         )
@@ -72,7 +72,7 @@ def test_extract_ai_uses_responses_structured_outputs(monkeypatch, caplog):
     schema = payload["text"]["format"]["schema"]
     assert result == {"length": "25mm"}
     assert calls[0]["url"] == "https://api.openai.com/v1/responses"
-    assert payload["model"] == "gpt-5-mini"
+    assert payload["model"] == "gpt-5.4-mini"
     assert payload["reasoning"] == {"effort": "none"}
     assert payload["text"]["verbosity"] == "low"
     assert payload["text"]["format"]["strict"] is True
@@ -528,6 +528,7 @@ def test_examples_remains_a_compatibility_alias_for_record_examples(monkeypatch)
         )
 
 
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_field_examples_are_stable_system_content_for_legacy_protocol(monkeypatch):
     calls = []
     body = {
@@ -568,6 +569,7 @@ def test_field_examples_are_stable_system_content_for_legacy_protocol(monkeypatc
     assert "yellow grip" in stable_content
 
 
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_ai_sends_default_reasoning_for_non_reasoning_models(monkeypatch):
     calls = []
     body = {
@@ -619,7 +621,7 @@ def test_extract_ai_sends_default_reasoning_for_non_reasoning_models(monkeypatch
         ("gpt-5.4-mini", True),
         ("gpt-5.4-pro", False),
         ("gpt-6-luna", True),
-        ("gpt-6-luna-2026-09-25", True),
+        ("gpt-6-luna-2026-09-25", False),
         ("unknown-model", False),
     ],
 )
@@ -651,7 +653,7 @@ def test_extract_ai_default_model_capabilities_reach_request(monkeypatch, reason
     "model, supported",
     [
         ("gpt-6-luna", True),
-        (" GPT-6-LUNA-2026-09-25 ", True),
+        (" GPT-6-LUNA-2026-09-25 ", False),
         ("gpt-6-luna-other", False),
         ("gpt-6-unknown", False),
         ("gpt-4o-mini", False),
@@ -697,6 +699,7 @@ def test_extract_ai_scalar_output_returns_scalar_with_responses(monkeypatch):
     assert result == 12
 
 
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_ai_keeps_chat_completions_override(monkeypatch):
     calls = []
 
@@ -723,6 +726,7 @@ def test_extract_ai_keeps_chat_completions_override(monkeypatch):
 
 @pytest.mark.parametrize("via_recipe", [False, True])
 @pytest.mark.parametrize("infer_protocol", [False, True])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_chat_sends_catalog_tuning_defaults(monkeypatch, via_recipe, infer_protocol):
     calls = []
     monkeypatch.setattr(
@@ -765,12 +769,14 @@ def test_extract_chat_sends_catalog_tuning_defaults(monkeypatch, via_recipe, inf
     ("low", {"reasoning": {"effort": "none"}, "reasoning_effort": "high"}, "none", "low"),
     ("low", {"reasoning": "none", "reasoning_effort": "high"}, "none", "low"),
 ])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_chat_tuning_uses_saved_model_and_caller_precedence(
     extraction_config, monkeypatch, saved_effort, explicit, expected_effort, expected_verbosity,
 ):
     config, save = extraction_config
     config["providers"]["openai"]["models"]["saved-chat-model"] = {
-        "status": "active", "default_for": [],
+        "apis": ["chat_completions"],
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active", "default_for": [],
         "defaults": {"reasoning": {"effort": "medium"}, "text": {"verbosity": "medium"}},
         "protocol_defaults": {
             "chat_completions": {"reasoning": {"effort": "none"}, "text": {"verbosity": "low"}},
@@ -808,6 +814,7 @@ def test_extract_chat_tuning_uses_saved_model_and_caller_precedence(
     {"reasoning": {"effort": "none"}, "verbosity": "low"},
     {"reasoning_effort": "none", "verbosity": "low"},
 ])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_chat_sends_reasoning_and_omits_unsupported_verbosity(monkeypatch, caplog, explicit):
     calls = []
     monkeypatch.setattr(
@@ -1055,6 +1062,36 @@ def test_ai_defaults_are_packaged_and_public():
     }
 
 
+@pytest.mark.parametrize("settings,reason", [
+    ({"model": "gpt-4o"}, "gpt-4o is retired"),
+    ({"model": "gpt-4o-mini"}, "gpt-4o-mini is retired"),
+    ({"model": "gpt-6-luna-2099-01-01"}, "Unknown model"),
+    ({"protocol": "chat"}, "chat_completions is retired.*responses"),
+    ({"protocol": "chat_completion"}, "chat_completions is retired.*responses"),
+    ({"protocol": "chat_completions"}, "chat_completions is retired.*responses"),
+    ({"url": "https://api.openai.com/v1/chat/completions"}, "chat_completions is retired.*responses"),
+])
+def test_packaged_extraction_blocks_retired_and_unknown_selections_before_http(monkeypatch, settings, reason):
+    monkeypatch.setattr(extract._openai_responses._requests, "post", lambda **kw: pytest.fail("Unexpected HTTP request"))
+    with pytest.raises(ValueError, match=reason):
+        extract.ai("one", "key", output="length", cache=False, **settings)
+
+
+def test_xl_saved_sol_runs_and_warns_once_for_all_rows(monkeypatch, caplog):
+    monkeypatch.setattr(extract._data, "model_content", lambda _: {
+        "Settings": {"GPTModel": "gpt-6-sol", "ReasoningEffort": "high"},
+        "Columns": ["Find", "Type"], "Data": [["length", "string"]],
+    })
+    sent = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response())
+    with api_config.caller_context("wranglesxl"):
+        extract.ai(["one", "two"], "key", model_id="saved", threads=1, cache=False)
+    assert [(r["model"], r["reasoning"]["effort"]) for r in sent] == [("gpt-6-sol", "high")] * 2
+    warnings = [r.message for r in caplog.records if "deprecated status" in r.message]
+    assert len(warnings) == 1 and "gpt-6.1-terra" in warnings[0]
+
+
 @pytest.mark.parametrize("via_recipe", [False, True])
 @pytest.mark.parametrize("use_saved_model", [False, True])
 @pytest.mark.parametrize("explicit_tuning", [False, True])
@@ -1063,7 +1100,8 @@ def test_extract_uses_selected_catalog_model_defaults(
 ):
     config = ai_config.load()
     config["providers"]["openai"]["models"]["catalog-model"] = {
-        "status": "active",
+        "apis": ["responses"],
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active",
         "default_for": [],
         "defaults": {
             "reasoning": {"effort": "medium"},
@@ -1228,6 +1266,7 @@ def test_generated_recipe_schema_preserves_reasoning_forms(tmp_path, monkeypatch
 @pytest.mark.parametrize("via_recipe", [False, True])
 @pytest.mark.parametrize("effort", ["none", "low", "max"])
 @pytest.mark.parametrize("saved_effort", [None, "low"])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_flat_and_nested_reasoning_have_identical_precedence(
     extraction_config, monkeypatch, protocol, via_recipe, effort, saved_effort,
 ):
@@ -1300,6 +1339,7 @@ def test_extract_rejects_invalid_reasoning_before_saved_model_lookup(monkeypatch
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
 @pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_saved_model_resolves_runtime_defaults_and_warns_once(
     extraction_config, monkeypatch, caplog, protocol, explicit,
 ):
@@ -1308,7 +1348,8 @@ def test_extract_saved_model_resolves_runtime_defaults_and_warns_once(
     for key in ("default_concurrency", "request_timeout_seconds", "retries", "strict", "store", "cache"):
         operation.pop(key)
     config["providers"]["openai"]["models"]["saved-runtime-model"] = {
-        "status": "deprecated", "default_for": [],
+        "apis": ["responses", "chat_completions"],
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "deprecated", "default_for": [],
         "defaults": {
             "default_concurrency": 3, "request_timeout_seconds": 7,
             "retries": 0, "strict": False, "store": False,
@@ -1397,6 +1438,7 @@ def test_extract_runs_deprecated_default_model_and_warns_once(extraction_config,
     assert "openai" in warnings[0]
 
 
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_chat_uses_configured_base_prompt(extraction_config, monkeypatch):
     config, save = extraction_config
     config["operations"]["extract.ai"]["actions"]["run"]["defaults"]["prompt"]["instructions"] = "Use the configured source policy."
@@ -1436,6 +1478,7 @@ def test_extract_token_alias_overrides_use_caller_precedence(
 
 
 @pytest.mark.parametrize("temperature", [None, 0])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_chat_uses_configured_model_temperature(monkeypatch, tmp_path, temperature):
     config = ai_config.load()
     config["providers"]["openai"]["models"]["gpt-4o-mini"]["protocol_defaults"][
@@ -1462,6 +1505,7 @@ def test_extract_chat_uses_configured_model_temperature(monkeypatch, tmp_path, t
 
 
 @pytest.mark.parametrize("infer_protocol", [False, True])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_resolves_protocol_runtime_defaults_before_request(monkeypatch, tmp_path, infer_protocol):
     config = ai_config.load()
     operation_defaults = config["operations"]["extract.ai"]["actions"]["run"]["defaults"]
@@ -1499,6 +1543,7 @@ def test_extract_resolves_protocol_runtime_defaults_before_request(monkeypatch, 
 
 
 @pytest.mark.parametrize("retries", [None, 0])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_chat_preserves_temperature_and_resolves_retries(monkeypatch, extraction_config, retries):
     config, save = extraction_config
     config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]["default_selection"].update(
@@ -1526,7 +1571,7 @@ def test_chat_preserves_temperature_and_resolves_retries(monkeypatch, extraction
 def test_extraction_uses_registry_model_capabilities(extraction_config):
     config, save = extraction_config
     config["providers"]["openai"]["models"]["team-model"] = {
-        "status": "active", "parameter_schema": {"properties": {"reasoning": {"enum": ["low"]}, "verbosity": False}},
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active", "parameter_schema": {"properties": {"reasoning": {"enum": ["low"]}, "verbosity": False}},
     }
     save()
     responses = extract._openai_responses
@@ -1545,6 +1590,7 @@ def test_extraction_uses_registry_model_capabilities(extraction_config):
         pytest.param(None, None, 32, id="missing_config_default"),
     ],
 )
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_ai_resolves_default_concurrency_and_thread_override(
     monkeypatch, extraction_config, protocol, configured_concurrency, threads, expected_workers
 ):
@@ -1806,6 +1852,7 @@ def test_extract_ai_does_not_retry_permanent_http_error(monkeypatch, status_code
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
 @pytest.mark.parametrize("cache", [True, False])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_ai_invalid_model_fails_before_submitting_remaining_rows(
     monkeypatch, protocol, cache
 ):
@@ -1884,6 +1931,7 @@ def test_extract_ai_retries_real_falsey_requests_response(monkeypatch):
 
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_ai_retries_after_long_rate_limit_wait(monkeypatch, protocol):
     calls = []
     sleeps = []
@@ -1925,6 +1973,7 @@ def test_extract_ai_retries_after_long_rate_limit_wait(monkeypatch, protocol):
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
 @pytest.mark.parametrize("cache", [True, False])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_ai_processes_queued_rows_after_long_batch_runtime(monkeypatch, protocol, cache):
     calls = []
     started_at = []
@@ -1955,6 +2004,7 @@ def test_extract_ai_processes_queued_rows_after_long_batch_runtime(monkeypatch, 
     assert now[0] == 24
 
 
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_legacy_chat_transport_retries_real_falsey_response(monkeypatch):
     calls = []
     sleeps = []
@@ -2009,7 +2059,7 @@ def test_saved_model_and_call_instructions_use_shared_compiler(monkeypatch, inst
     calls = []
     saved = {
         "Settings": {
-            "GPTModel": "gpt-5-mini",
+            "GPTModel": "gpt-5.4-mini",
             **instruction_settings,
             "ReasoningEffort": "low",
         },
@@ -2062,7 +2112,7 @@ def test_saved_model_and_call_instructions_use_shared_compiler(monkeypatch, inst
     payload = calls[0]["json"]
     voltage = payload["text"]["format"]["schema"]["properties"]["Voltage"]
     assert result == {"Voltage": {"value": 12, "uom": "VDC"}}
-    assert payload["model"] == "gpt-5-mini"
+    assert payload["model"] == "gpt-5.4-mini"
     assert payload["reasoning"] == {"effort": "low"}
     assert payload["text"]["format"]["strict"] is True
     assert voltage["required"] == ["value", "uom"]
@@ -2258,6 +2308,7 @@ def test_prompt_cache_key_covers_complete_static_prefix(monkeypatch):
     assert keys[0] != keys[2]
 
 
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_legacy_chat_completions_uses_same_result_cache(monkeypatch):
     calls = []
     body = {
@@ -2293,6 +2344,7 @@ def test_legacy_chat_completions_uses_same_result_cache(monkeypatch):
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
 @pytest.mark.parametrize("via_recipe", [False, True])
 @pytest.mark.parametrize("reasoning", [None, {}, {"effort": "none"}, {"effort": "low"}])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_reasoning_always_reaches_provider(monkeypatch, model, protocol, via_recipe, reasoning):
     calls = []
     monkeypatch.setattr(
@@ -2324,6 +2376,7 @@ def test_extract_reasoning_always_reaches_provider(monkeypatch, model, protocol,
 @pytest.mark.parametrize("reasoning", [None, "low", {"effort": "low"}])
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
 @pytest.mark.parametrize("via_recipe", [False, True])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_extract_reports_reasoning_rejection_without_fallback(monkeypatch, reasoning, protocol, via_recipe):
     calls = []
     parameter = "reasoning.effort" if protocol == "responses" else "reasoning_effort"
@@ -2373,7 +2426,7 @@ def test_saved_schema_fixture_preserves_shared_definition(monkeypatch, request, 
         "wrench 25mm", "key", model_id="shared-test-model", threads=1, cache=False,
     ) == {"length": "25mm"}
     payload = calls[0]["json"]
-    assert payload["model"] == ai_config.resolve("extract.ai")["model"]
+    assert payload["model"] == ai_config.resolve("generate.ai", role="test")["model"]
     assert payload["reasoning"] == {"effort": "none"}
     assert payload["text"]["format"]["schema"]["properties"]["length"]["description"] == "Length in source units"
     assert "Use source units." in payload["instructions"]
@@ -2389,17 +2442,19 @@ def test_saved_and_inline_requests_match_the_caller_catalog(extraction_config, m
     caller = "wranglesxl" if replacement else "wranglespy"
     if replacement:
         cell = config["callers"][caller]["operations"]["extract.ai"]["actions"]["run"]
-        cell["default_selection"].update(api=protocol, model="gpt-6-sol")
+        config["providers"]["openai"]["apis"][protocol]["status"] = "active"
+        cell["default_selection"].update(api=protocol, model="gpt-6.1-terra")
         cell["defaults"] = {"retries": 0, "request_timeout_seconds": 9}
         models = config["providers"]["openai"]["models"]
         models["gpt-6-luna"]["defaults"]["text"]["verbosity"] = "medium"
-        models["gpt-6-sol"]["defaults"]["text"]["verbosity"] = "high"
+        models["gpt-6.1-terra"]["apis"].append(protocol)
+        models["gpt-6.1-terra"]["defaults"]["text"]["verbosity"] = "high"
         config["providers"]["openai"]["apis"][protocol]["endpoint"] = "https://example.test/extract"
         save()
     snap = api_config.load_snapshot()
     catalog = api_config.export_catalog(snap)["callers"][caller]["operations"]["extract.ai"]["actions"]["run"]
     choices = {c["model"]: c["defaults"] for c in catalog["choices"] if c["api"] == protocol}
-    saved = {"Settings": {"GPT Model Name": " gpt-6-sol ", "ReasoningEffort": " LOW "},
+    saved = {"Settings": {"GPT Model Name": " gpt-6.1-terra ", "ReasoningEffort": " LOW "},
              "Columns": ["Find", "Type"], "Data": [["length", "string"]]}
     original = deepcopy(saved)
     monkeypatch.setattr(extract._data, "model_content", lambda _: saved)
@@ -2408,7 +2463,7 @@ def test_saved_and_inline_requests_match_the_caller_catalog(extraction_config, m
                         lambda **kw: calls.append(kw) or _successful_extraction_response(protocol))
     cases = [
         ({"output": {"length": {"type": "string"}}}, catalog["default_selection"]["model"], None),
-        ({"model_id": "saved"}, "gpt-6-sol", "low"),
+        ({"model_id": "saved"}, "gpt-6.1-terra", "low"),
         ({"model_id": "saved", "model": "gpt-6-luna"}, "gpt-6-luna", "low"),
         ({"model_id": "saved", "model": "gpt-6-luna", "reasoning": "none"}, "gpt-6-luna", "none"),
     ]
@@ -2541,6 +2596,7 @@ def test_model_verbosity_matches_catalog_and_request(extraction_config, monkeypa
 
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_caller_verbosity_rule_overrides_model_default(extraction_config, monkeypatch, protocol):
     config, save = extraction_config
     run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
@@ -2570,6 +2626,7 @@ def test_caller_verbosity_rule_overrides_model_default(extraction_config, monkey
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
 @pytest.mark.parametrize("allowed", [["low", "high"], ["high"]], ids=["with-default", "requires-override"])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_required_verbosity_uses_effective_value(extraction_config, monkeypatch, protocol, allowed):
     config, save = extraction_config
     run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
@@ -2599,6 +2656,7 @@ def test_required_verbosity_uses_effective_value(extraction_config, monkeypatch,
 
 
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
 def test_conditional_verbosity_uses_effective_reasoning(extraction_config, monkeypatch, protocol):
     config, save = extraction_config
     run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]

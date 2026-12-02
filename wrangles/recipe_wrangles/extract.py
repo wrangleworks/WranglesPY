@@ -544,7 +544,7 @@ def ai(
         type: string
         description: >-
           OpenAI API protocol. Responses is the configured default and is required
-          for web_search; chat_completions remains available for legacy definitions.
+          for web_search. The packaged External API Registry retires chat_completions.
         enum:
           - responses
           - chat_completions

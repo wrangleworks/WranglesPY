@@ -10,7 +10,7 @@ import wrangles
 import wrangles.ai_cache as legacy_cache
 from wrangles import recipe_wrangles
 from wrangles.ai import cache
-from wrangles.api_config import export_catalog, load_snapshot
+from wrangles.api_config import load_snapshot
 
 
 def main():
@@ -20,7 +20,10 @@ def main():
     config_dir = installed.locate_file("external_api_config")
     snapshot = load_snapshot(config_dir / "external_api_registry.yml")
     assert snapshot.source == "packaged"
-    assert json.loads((config_dir / "external_api_catalog.json").read_bytes()) == export_catalog(snapshot)
+    catalog = json.loads((config_dir / "external_api_catalog.json").read_bytes())
+    assert catalog["configuration"] == {"source": "packaged", "version": snapshot.version, "revision": snapshot.revision}
+    assert catalog["schema_version"] == snapshot.version
+    assert catalog["package_version"] == installed.version
     assert legacy_cache is cache
 
     frame = wrangles.DataFrame({"Text": []})

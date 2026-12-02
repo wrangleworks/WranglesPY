@@ -258,7 +258,12 @@ def public_schema(layers, public_names, public_defs):
                 parts.append(part)
             if name in schema.get("required", []):
                 required.add(name)
-        if parts:
+        if len(parts) > 1 and all(
+            isinstance(part, dict) and set(part) == {"type", "enum"} and part["type"] == "string" for part in parts
+        ):
+            values = [v for v in parts[0]["enum"] if all(v in part["enum"] for part in parts[1:])]
+            properties[name] = {"type": "string", "enum": values} if values else False
+        elif parts:
             properties[name] = parts[0] if len(parts) == 1 else {"allOf": parts}
     result = {"type": "object", "properties": properties, "additionalProperties": False}
     if required.intersection(properties):
