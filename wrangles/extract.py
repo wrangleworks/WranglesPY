@@ -325,7 +325,7 @@ def ai(
     url = url or resolved.endpoint
     resolved.warn_if_deprecated()
     threads, timeout, retries = policy["default_concurrency"], policy["request_timeout_seconds"], policy["retries"]
-    strict, store = policy["strict"], policy["store"]
+    strict = policy["strict"]
     cache_policy = _ai_cache.resolve_policy(
         policy.get("cache", {}), enabled=cache, ttl_seconds=cache_ttl,
     )
@@ -401,7 +401,6 @@ def ai(
                     "strict": strict,
                 },
             },
-            "store": store,
             **request_options,
         }
         payload["reasoning"] = policy["reasoning"]

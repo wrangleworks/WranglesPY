@@ -132,15 +132,19 @@ def has_verbosity_policy(model, schema):
     )
 
 
-def extraction_model_schema(schema):
-    """Let the provider validate effort. Keep the actual value available to cross-field rules."""
+def extraction_model_schema(schema, *, responses=False):
+    """Keep API-owned fields available to cross-field constraints on model tuning."""
     if isinstance(schema, bool):
         return schema
     result = dict(schema)
     if "reasoning" in schema.get("properties", {}) or "additionalProperties" in schema:
-        result["properties"] = {**schema.get("properties", {}), "reasoning": True}
+        properties = {**schema.get("properties", {}), "reasoning": True}
+        if responses and "additionalProperties" in schema:
+            # Closed model-tuning schemas inherit API storage policy unless they declare their own.
+            properties.setdefault("store", True)
+        result["properties"] = properties
     if "allOf" in schema:
-        result["allOf"] = [extraction_model_schema(part) for part in schema["allOf"]]
+        result["allOf"] = [extraction_model_schema(part, responses=responses) for part in schema["allOf"]]
     return result
 
 

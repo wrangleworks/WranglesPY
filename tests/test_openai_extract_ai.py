@@ -186,6 +186,69 @@ def test_extract_ai_recipe_preserves_response_storage_override(monkeypatch, stor
     assert calls[0]["json"]["store"] is (True if store is None else store)
 
 
+@pytest.mark.parametrize("via_recipe", [False, True], ids=["python", "recipe"])
+@pytest.mark.parametrize("required", [False, True], ids=["optional-field", "required-field"])
+def test_responses_enforces_caller_storage_constraint(extraction_config, monkeypatch, via_recipe, required):
+    config, save = extraction_config
+    run = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    run.setdefault("defaults", {})["store"] = False
+    rule = {"properties": {"store": {"const": False}}}
+    if required:
+        rule["required"] = ["store"]
+    run["parameter_schema"] = {"allOf": [run.get("parameter_schema", {}), rule]}
+    save()
+
+    operations = api_config.export_catalog()["callers"]["wranglespy"]["operations"]
+    choices = operations["extract.ai"]["actions"]["run"]["choices"]
+    assert {choice["defaults"]["store"] for choice in choices if choice["api"] == "responses"} == {False}
+    sent = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post", lambda **kwargs:
+                        sent.append(kwargs["json"]["store"]) or _successful_extraction_response())
+
+    def call(**options):
+        settings = {"api_key": "offline", "cache": False, "output": {"length": {"type": "string"}}, **options}
+        if via_recipe:
+            frame = recipe.run(
+                {"wrangles": [{"extract.ai": {"input": "data", **settings}}]},
+                dataframe=pd.DataFrame({"data": ["wrench 25mm"]}),
+                variables={"applied_permission_group": None},
+            )
+            return frame.at[0, "length"]
+        return extract.ai("wrench 25mm", **settings)["length"]
+
+    assert call() == "25mm"
+    assert call(store=False) == "25mm"
+    with pytest.raises(ValueError, match=r"store \(const\)"):
+        call(store=True)
+    assert sent == [False, False]
+
+
+def test_catalog_rejects_a_storage_default_that_violates_policy(extraction_config):
+    config, save = extraction_config
+    responses = config["providers"]["openai"]["apis"]["responses"]
+    responses["parameter_schema"]["properties"]["store"] = {"const": False}
+    save()
+
+    with pytest.raises(ValueError, match=r"store \(const\)"):
+        api_config.export_catalog()
+
+
+def test_closed_model_schema_enforces_its_own_storage_rule(extraction_config):
+    config, save = extraction_config
+    for action in config["operations"]["extract.ai"]["actions"].values():
+        action["defaults"]["store"] = False
+    model = config["providers"]["openai"]["models"]["gpt-6-luna"]
+    model["parameter_schema"] = {
+        "properties": {"reasoning": True, "verbosity": True, "store": {"const": False}},
+        "additionalProperties": False,
+    }
+    save()
+
+    assert api_config.resolve("extract.ai").parameters["store"] is False
+    with pytest.raises(ValueError, match=r"store \(const\)"):
+        api_config.resolve("extract.ai", overrides={"store": True})
+
+
 @pytest.mark.parametrize("configured_store", [True, False, None])
 def test_extract_ai_storage_configuration_and_override_have_separate_caches(
     monkeypatch, tmp_path, configured_store

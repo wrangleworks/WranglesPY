@@ -61,8 +61,11 @@ wrangles:
 ```
 
 Direct Python calls can likewise pass `store=False`. A per-call value overrides
-the configuration. A replacement `WRANGLES_AI_CONFIG` file should set
-`operations.extract.ai.actions.run.defaults.store` explicitly. Its runtime fallback is `true`.
+the default when the deployment permits it. To require storage to stay off in
+a replacement ExAPI Registry, set `operations.extract.ai.actions.run.defaults.store`
+to `false` and add `store: {const: false}` to that action's
+`parameter_schema.properties`. The External API Catalog compiler rejects a conflicting
+default. Python and recipe calls reject `store: true` before contacting OpenAI.
 
 Response storage is separate from the local result cache. Cache hits do not
 send another OpenAI request or create another stored response. Changing

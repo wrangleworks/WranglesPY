@@ -282,11 +282,10 @@ def _extraction_parameters(choice, model, settings, params, provenance, schemas)
     """Validate the effective wire tuning, after default, saved and explicit settings are merged."""
     effort = ai_config._string(settings["reasoning"]["effort"], "reasoning.effort")
     values = {**params, "reasoning": effort}
-    if "store" in values:
-        if choice.api == "responses":
-            values["store"] = settings["store"]
-        else:
-            del values["store"]
+    if choice.api == "responses":
+        values["store"] = settings["store"]
+    else:
+        values.pop("store", None)
     values.pop("verbosity", None)
     text = settings.get("text", {})
     if choice.api == "responses":
@@ -351,8 +350,6 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
             # Explicitly declared provider options are open-ended. Only legacy flat defaults use the allowlist.
             options = {key: value for key, value in declared.items() if key not in EXTRACTION_CONTROLS}
             options.update(openai_responses.request_defaults(values, protocol=choice.api))
-            if "store" not in declared:
-                options.pop("store", None)  # The adapter handles this named control.
             values = {**values, "parameters": _extraction_options(choice.api, options)}
         if choice.transport == "serpapi" and "parameters" in values:
             from ..search._ai_mode import request_parameters
@@ -365,7 +362,7 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
             if operation == EXTRACT and source == "caller":
                 caller_schema_index = len(validation_schemas)
             if operation == EXTRACT and source == "model":
-                schema = extraction_model_schema(schema)
+                schema = extraction_model_schema(schema, responses=choice.api == "responses")
             validation_schemas.append(schema)
     if saved and "reasoning" in saved:
         _apply(settings, {"reasoning": saved["reasoning"]}, provenance, "saved")
