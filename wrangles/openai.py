@@ -235,16 +235,17 @@ def _embedding_thread(
         backoff_time *= 2
 
     if response is not None and response.ok:
-        if provider == "jina":
+        if provider == "jina" or request_params["encoding_format"] == "float":
             try:
                 return [
-                    _np.array(row['embedding'], dtype=_np.float32).astype(
+                    _np.asarray(row['embedding'], dtype=_np.float32).astype(
                         getattr(_np, precision), copy=False
                     )
                     for row in response.json()['data']
                 ]
-            except (KeyError, TypeError) as e:
-                raise RuntimeError(f"Unexpected Jina response schema: {e}")
+            except (KeyError, TypeError, ValueError) as e:
+                name = "Jina" if provider == "jina" else "OpenAI"
+                raise RuntimeError(f"Unexpected {name} response schema: {e}") from e
         return [
             _np.frombuffer(
                 _base64.b64decode(row['embedding']),

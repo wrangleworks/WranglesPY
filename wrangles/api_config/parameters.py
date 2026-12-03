@@ -55,7 +55,8 @@ def embedding_parameters(provider, model, settings, parameters, supported):
                 raise ValueError(f"task must be one of {tasks} for model '{model}'. Got '{options['task']}'")
     else:
         options.pop("task", None)
-        options.setdefault("encoding_format", "base64")
+        if options.setdefault("encoding_format", "base64") not in ("base64", "float"):
+            raise ValueError("OpenAI embeddings encoding_format must be 'base64' or 'float'.")
     return options
 
 

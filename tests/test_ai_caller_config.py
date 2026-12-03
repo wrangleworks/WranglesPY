@@ -324,7 +324,7 @@ def call_embeddings(request, monkeypatch):
             {"wrangles": [{"create.embeddings": step}]},
             dataframe=pd.DataFrame({"text": ["hello"]}),
             variables={"applied_permission_group": None},
-        )
+        )["vector"].tolist()
 
     return call
 
@@ -361,6 +361,21 @@ def test_embeddings_validates_final_openai_dimensions(configured_ai, embedding_t
     with pytest.raises(ValueError, match="dimensions"):
         call_embeddings(dimensions=0)
     assert [call["json"]["dimensions"] for call in embedding_transport] == [3, 2]
+
+
+def test_embeddings_decodes_configured_openai_encoding(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    model = config["providers"]["openai"]["models"]["text-embedding-3-small"]
+    model.setdefault("defaults", {})["parameters"] = {"encoding_format": "float"}
+    save()
+
+    numeric = call_embeddings()
+    binary = call_embeddings(encoding_format="base64")
+    assert [list(vector) for vector in numeric] == [[5.0, 1.25]]
+    assert [list(vector) for vector in binary] == [[5.0, 1.25]]
+    with pytest.raises(ValueError, match="encoding_format"):
+        call_embeddings(encoding_format="csv")
+    assert [call["json"]["encoding_format"] for call in embedding_transport] == ["float", "base64"]
 
 
 def test_embeddings_selects_configured_jina_model_and_task(configured_ai, embedding_transport):
