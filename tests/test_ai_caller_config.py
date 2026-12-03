@@ -13,7 +13,7 @@ import requests
 import yaml
 
 import wrangles
-from wrangles import ai_config, openai, search
+from wrangles import ai_config, api_config, openai, search
 from wrangles.clients import gemini
 
 
@@ -511,6 +511,30 @@ def test_embeddings_reads_changed_caller_selection_at_call_time(configured_ai, e
     save()
     openai.embeddings("hello", "fake-key")
     assert [call["json"]["model"] for call in embedding_transport] == [original, "replacement-embedding-model"]
+
+
+def test_embeddings_use_the_originating_callers_catalog(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    xl = config["callers"]["wranglesxl"]["operations"]["embeddings"]["actions"]["run"]
+    xl["default_selection"] = {"provider": "jina", "api": "embeddings", "model": "jina-embeddings-v5-omni-small"}
+    xl["defaults"] = {"parameters": {"task": "retrieval.passage"}}
+    save()
+    callers = api_config.export_catalog()["callers"]
+    for caller in ("wranglesxl", "wranglespy"):
+        action = callers[caller]["operations"]["embeddings"]["actions"]["run"]
+        provider_model = action["default_selection"]["model"]
+        choice = next(c for c in action["choices"] if c["model"] == provider_model)
+        with api_config.caller_context(caller):
+            vectors = call_embeddings()
+        assert [list(v) for v in vectors] == [[5.0, 1.25]]
+        payload = embedding_transport[-1]["json"]
+        assert payload["model"] == provider_model
+        if caller == "wranglesxl":
+            assert payload["task"] == choice["defaults"]["task"] == "retrieval.passage"
+            assert "encoding_format" not in payload
+        else:
+            assert payload["encoding_format"] == "base64"
+            assert "task" not in payload
 
 
 def test_embeddings_rejects_unsupported_configured_provider(configured_ai, embedding_transport):

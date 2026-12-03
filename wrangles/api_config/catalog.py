@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from .. import ai_config
 from .parameters import public_schema
-from .resolver import EMBEDDINGS, EXTRACT, _effective, _members, _default, caller_choices, choices, load_snapshot
+from .resolver import EMBEDDINGS, EXTRACT, NOTES, _effective, _members, _default, caller_choices, choices, load_snapshot
 
 
 _CATALOG_FILENAME = "external_api_catalog.json"
@@ -43,12 +43,14 @@ def _public_choice(config, operation, choice, cell, policy):
             names = [name for name in names if name in ("reasoning", "verbosity")]
         elif operation == EMBEDDINGS:
             names = [name for name in names if name == "task"]
+        elif operation == NOTES:
+            names = [name for name in names if name == "reasoning"]
         schema = public_schema(resolved.schemas, names, public_defs)
         item["parameter_schema"] = schema
         public_fields = schema["properties"]
         values = {key: value for key, value in resolved.parameters.items()
                   if key in schema["properties"] and type(value) in (str, bool, int, float)}
-        if values and operation not in (EXTRACT, EMBEDDINGS):
+        if values and operation not in (EXTRACT, EMBEDDINGS, NOTES):
             item["defaults"]["parameters"] = values
     if operation == EXTRACT:
         item["defaults"]["strict"] = resolved.defaults["strict"]
@@ -59,7 +61,7 @@ def _public_choice(config, operation, choice, cell, policy):
         verbosity = resolved.defaults.get("text", {}).get("verbosity")
         if "verbosity" in public_fields and verbosity is not None:
             item["defaults"]["text"] = {"verbosity": verbosity}
-    if operation == "notes" and "reasoning" in public_fields and "reasoning" in resolved.defaults:
+    if operation == NOTES and "reasoning" in public_fields and "reasoning" in resolved.defaults:
         item["defaults"]["reasoning"] = {"effort": resolved.defaults["reasoning"]["effort"]}
     if operation == EMBEDDINGS and "task" in public_fields and "task" in resolved.defaults:
         item["defaults"]["task"] = resolved.defaults["task"]

@@ -2722,6 +2722,67 @@ def test_extract_validates_the_token_limit_sent_to_the_provider(extraction_confi
     assert not {"max_tokens", "max_completion_tokens"}.intersection(sent[0])
 
 
+@pytest.mark.parametrize("caller,allowed", [("wranglespy", "low"), ("wranglesxl", "low"), ("wranglesxl", "high")])
+def test_request_only_requirement_preserves_allowed_catalog_defaults(extraction_config, monkeypatch, caller, allowed):
+    config, save = extraction_config
+    cell = config["callers"][caller]["operations"]["extract.ai"]["actions"]["run"]
+    properties = cell.setdefault("parameter_schema", {}).setdefault("properties", {})
+    properties.update({"verbosity": {"const": allowed}, "max_output_tokens": {"type": "integer", "minimum": 1}})
+    cell["parameter_schema"]["required"] = ["max_output_tokens"]
+    save()
+    action = api_config.export_catalog()["callers"][caller]["operations"]["extract.ai"]["actions"]["run"]
+    choice = next(c for c in action["choices"] if c["model"] == action["default_selection"]["model"])
+    default = choice["defaults"].get("text", {}).get("verbosity")
+    assert default == ("low" if allowed == "low" else None)
+
+    requests = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kwargs: requests.append(kwargs["json"]) or _successful_extraction_response())
+    options = {"output": {"length": {"type": "string"}}, "cache": False}
+    with api_config.caller_context(caller):
+        with pytest.raises(ValueError, match="required"):
+            extract.ai("wrench 25mm", "key", **options)
+        with pytest.raises(ValueError, match="max_output_tokens"):
+            extract.ai("wrench 25mm", "key", max_output_tokens=0, **options)
+        extract.ai("wrench 25mm", "key", max_output_tokens=300, **options)
+        extract.ai("wrench 25mm", "key", max_output_tokens=300, verbosity=allowed, **options)
+    assert [(p["max_output_tokens"], p["text"].get("verbosity")) for p in requests] == [
+        (300, default), (300, allowed),
+    ]
+
+
+def test_generated_extraction_fields_are_reserved_for_calls_and_defaults(extraction_config, monkeypatch):
+    config, save = extraction_config
+    cell = config["callers"]["wranglespy"]["operations"]["extract.ai"]["actions"]["run"]
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kwargs: pytest.fail("Invalid extraction option reached the provider"))
+    with pytest.raises(ValueError, match="Reserved"):
+        extract.ai("wrench 25mm", "key", output={"length": "string"}, prompt_cache_key="caller-value", cache=False)
+    cell["defaults"] = {"text": {"format": {"type": "text"}}}
+    save()
+    with pytest.raises(ValueError, match=r"controls text\.format"):
+        api_config.export_catalog()
+
+
+def test_responses_normalizes_legacy_effort_before_enforcing_xl_policy(extraction_config, monkeypatch):
+    config, save = extraction_config
+    cell = config["callers"]["wranglesxl"]["operations"]["extract.ai"]["actions"]["run"]
+    cell["defaults"] = {"parameters": {"reasoning_effort": "low"}}
+    save()
+    action = api_config.export_catalog()["callers"]["wranglesxl"]["operations"]["extract.ai"]["actions"]["run"]
+    assert all(choice["defaults"]["reasoning"] == {"effort": "low"} for choice in action["choices"])
+    sent = []
+    monkeypatch.setattr(extract._openai_responses._requests, "post",
+                        lambda **kw: sent.append(kw["json"]) or _successful_extraction_response())
+    with api_config.caller_context("wranglesxl"):
+        for options in ({}, {"reasoning_effort": "none"}, {"reasoning": "low", "reasoning_effort": "high"}):
+            extract.ai("wrench 25mm", "key", output={"length": "string"}, cache=False, **options)
+        with pytest.raises(ValueError, match="reasoning"):
+            extract.ai("wrench 25mm", "key", output={"length": "string"}, cache=False, reasoning_effort="high")
+    assert [p["reasoning"]["effort"] for p in sent] == ["low", "none", "low"]
+    assert all("reasoning_effort" not in p for p in sent)
+
+
 @pytest.mark.parametrize("option", ["max_output_tokens", "max_tokens", "max_completion_tokens"])
 def test_extract_rejects_token_limit_override_before_http(extraction_config, monkeypatch, option):
     config, save = extraction_config

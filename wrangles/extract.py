@@ -385,8 +385,6 @@ def ai(
             ])
 
         explicit_text = request_options.pop("text", {})
-        if "format" in explicit_text:
-            raise ValueError("extract.ai controls text.format; define the structured schema with output.")
         text_options = {**policy.get("text", {}), **explicit_text}
 
         payload = {

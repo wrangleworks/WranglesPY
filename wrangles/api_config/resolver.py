@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 
 from .. import ai_config, openai_responses
 from .parameters import (
-    BINDING_METADATA, EMBEDDING_FIELDS, RESERVED, check_schema, embedding_parameters, extraction_model_schema,
-    has_verbosity_policy, model_enums, parameter_validator, validate_parameters,
+    BINDING_METADATA, EMBEDDING_FIELDS, RESERVED, allows_parameter_default, check_schema, embedding_parameters,
+    extraction_model_schema, has_verbosity_policy, model_enums, validate_parameters,
 )
 from .structure import INTERFACES, validate_structure
 
@@ -26,14 +26,17 @@ ACTION = "run"
 DECISIONS = "ai.decisions"
 EXTRACT = "extract.ai"
 EMBEDDINGS = "embeddings"
+NOTES = "notes"
 EXTRACTION_CONTROLS = {"strict", "store", "default_concurrency", "request_timeout_seconds", "retries",
                        "cache", "reasoning", "reasoning_effort", "text", "web_search"}
-EXTRACTION_RESERVED_DEFAULTS = RESERVED | {"input", "messages", "prompt_cache_key", "parameters", "recipe_strict"}
-EMBEDDING_RESERVED = RESERVED | {"input", "batch_size", "precision", "parameters"}
+RESERVED_PARAMETERS = {
+    EXTRACT: RESERVED | {"input", "messages", "prompt_cache_key", "parameters", "recipe_strict"},
+    EMBEDDINGS: RESERVED | {"input", "batch_size", "precision", "parameters"},
+}
 SEARCH = "search.ai_mode"
 TRANSLATE = "translate"
 TRANSLATE_PARAMETERS = {"source_language", "target_language"}
-SERVICE_ACTIONS = {("lookup.semantic", "edit"), ("notes", "summarize")}
+SERVICE_ACTIONS = {("lookup.semantic", "edit"), (NOTES, "summarize")}
 CONTROLS = {
     DECISIONS: {"default_concurrency", "request_timeout_seconds", "retries", "cache", "decimals"},
     SEARCH: {"default_concurrency", "include_raw_response"},
@@ -253,16 +256,17 @@ def _apply(result, values, provenance, source, prefix=""):
 
 def _model_parameter_defaults(operation, parameters, provider):
     """Translate provider-facing scalar tuning to the adapters' named settings."""
-    if operation not in (EXTRACT, EMBEDDINGS) or not parameters:
+    if operation not in (EXTRACT, EMBEDDINGS, NOTES) or not parameters:
         return {}
     values = dict(ai_config._object(parameters, "parameters"))
     if operation == EMBEDDINGS:
         return {key: values[key] for key in EMBEDDING_FIELDS[provider] if key in values}
-    if operation == EXTRACT:
-        if isinstance(values.get("reasoning"), str):
-            values["reasoning"] = {"effort": values["reasoning"]}
-        if "verbosity" in values:
-            values["text"] = {**values.get("text", {}), "verbosity": values.pop("verbosity")}
+    if operation == NOTES:
+        values = {key: value for key, value in values.items() if key == "reasoning"}
+    if isinstance(values.get("reasoning"), str):
+        values["reasoning"] = {"effort": values["reasoning"]}
+    if operation == EXTRACT and "verbosity" in values:
+        values["text"] = {**values.get("text", {}), "verbosity": values.pop("verbosity")}
     return values
 
 
@@ -278,7 +282,7 @@ def _check_parameter_names(parameters, location="API parameters", reserved=RESER
         raise ValueError(f"Reserved runtime, authentication or structural field in {location}.")
 
 
-def _extraction_parameters(choice, model, settings, params, provenance, schemas):
+def _extraction_parameters(choice, model, settings, params, provenance, schemas, *, partial):
     """Validate the effective wire tuning, after default, saved and explicit settings are merged."""
     effort = ai_config._string(settings["reasoning"]["effort"], "reasoning.effort")
     values = {**params, "reasoning": effort}
@@ -289,6 +293,8 @@ def _extraction_parameters(choice, model, settings, params, provenance, schemas)
     values.pop("verbosity", None)
     text = settings.get("text", {})
     if choice.api == "responses":
+        if "format" in text:
+            raise ValueError("extract.ai controls text.format; define the structured schema with output.")
         # The Registry validates verbosity by its scalar name and other text options in their wire shape.
         text_options = {key: value for key, value in text.items() if key != "verbosity"}
         if text_options or "text" in params:
@@ -300,7 +306,7 @@ def _extraction_parameters(choice, model, settings, params, provenance, schemas)
         ai_config._string(value, "text.verbosity")
         candidate = {**values, "verbosity": value}
         if has_verbosity_policy(choice.model, model.get("parameter_schema", {})) and all(
-            parameter_validator(schema).is_valid(candidate) for schema in schemas
+            allows_parameter_default(schema, candidate, partial=partial) for schema in schemas
         ):
             return candidate
     del text["verbosity"]
@@ -322,13 +328,11 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
     parameters = ai_config._object(parameters, "parameters")
     if operation == EXTRACT:
         overrides = dict(overrides)
+        parameters = dict(parameters)
         web_search = overrides.pop("web_search", False)
-        legacy_effort = overrides.pop("reasoning_effort", None)
-        if choice.api == "chat_completions":
-            parameters = dict(parameters)
-            legacy_effort = parameters.pop("reasoning_effort", legacy_effort)
-            if legacy_effort is not None and "reasoning" not in overrides:
-                overrides["reasoning"] = {"effort": legacy_effort}
+        legacy_effort = parameters.pop("reasoning_effort", overrides.pop("reasoning_effort", None))
+        if legacy_effort is not None and "reasoning" not in overrides and "reasoning" not in parameters:
+            overrides["reasoning"] = {"effort": legacy_effort}
         # These are the extraction adapter's existing defaults for omitted settings.
         fallback = {"reasoning": {"effort": "none"}, "strict": True, "store": True,
                     "default_concurrency": 32, "request_timeout_seconds": 12, "retries": 1,
@@ -340,12 +344,12 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         values = layer.get("defaults", {})
         if source == "model":
             values = ai_config._merge(values, model.get("protocol_defaults", {}).get(choice.api, {}))
-        if "parameters" in values and operation in (EXTRACT, EMBEDDINGS):
+        if "parameters" in values and operation in (EXTRACT, EMBEDDINGS, NOTES):
             values = ai_config._merge(_model_parameter_defaults(operation, values["parameters"], choice.transport), values)
         if operation == EXTRACT:
             declared = values.get("parameters", {})
-            _check_parameter_names(declared, "defaults.parameters", EXTRACTION_RESERVED_DEFAULTS)
-            if choice.api == "chat_completions" and "reasoning_effort" in declared and "reasoning" not in values:
+            _check_parameter_names(declared, "defaults.parameters", RESERVED_PARAMETERS[EXTRACT])
+            if "reasoning_effort" in declared and "reasoning" not in values:
                 values = {**values, "reasoning": {"effort": declared["reasoning_effort"]}}
             # Explicitly declared provider options are open-ended. Only legacy flat defaults use the allowlist.
             options = {key: value for key, value in declared.items() if key not in EXTRACTION_CONTROLS}
@@ -394,7 +398,7 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         _apply(params, parameters, provenance, "explicit", "parameters.")
     if BINDING_METADATA.intersection(key.lower() for key in settings):
         raise ValueError("key_id and credential_sources belong on the provider/API binding, outside defaults.")
-    _check_parameter_names(params, reserved=EMBEDDING_RESERVED if operation == EMBEDDINGS else RESERVED)
+    _check_parameter_names(params, reserved=RESERVED_PARAMETERS.get(operation, RESERVED))
     if choice.transport == "deepl" and params.keys() - TRANSLATE_PARAMETERS:
         raise ValueError("Translate supports source_language and target_language only.")
     ai_config._validate_settings(settings, "resolved defaults")
@@ -404,9 +408,11 @@ def _effective(config, operation, choice, cell, policy, overrides, parameters, p
         # A run may keep a saved effort outside the editor's list. Explicit efforts and edits use the full caller schema.
         if allow_saved_effort and provenance.get("reasoning.effort") == "saved" and caller_schema_index is not None:
             validation_schemas[caller_schema_index] = extraction_model_schema(validation_schemas[caller_schema_index])
-        params = _extraction_parameters(choice, model, settings, params, provenance, validation_schemas)
+        params = _extraction_parameters(choice, model, settings, params, provenance, validation_schemas, partial=partial)
     elif operation == EMBEDDINGS:
         params = embedding_parameters(choice.transport, choice.request_model, settings, params, supported)
+    elif operation == NOTES and "reasoning" in settings:
+        params["reasoning"] = ai_config._string(settings["reasoning"].get("effort"), "reasoning.effort")
     for schema in validation_schemas:
         validate_parameters(schema, params, partial=partial)
     if operation == EMBEDDINGS and "task" in settings:

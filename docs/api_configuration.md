@@ -58,6 +58,8 @@ The packaged ExAPI Catalog has `wranglespy` run selections and `wranglesxl` run 
 
 Each action in the ExAPI Catalog lists its default selection and eligible choices with their own resolved public defaults. A routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
 
+For example, a deployment can require each extraction request to supply `max_output_tokens`. The model choice still advertises its allowed verbosity default. At run time the caller validates the supplied token limit and the effective tuning before sending the request. The legacy `reasoning_effort` spelling uses the same effort policy as `reasoning`. An explicit `reasoning` takes precedence when both are supplied. Extraction builds `text.format` from the output definition and computes `prompt_cache_key` from the request.
+
 For `create.embeddings`, Python and recipe calls validate the final provider options before sending the first batch. A call can supply a required Jina `task`. An explicit `dimensions` value replaces the configured default and must satisfy the selected schema. OpenAI defaults to `encoding_format: base64`. Setting it to `float` reads numeric arrays at the requested precision.
 
 For SerpAPI, `public_parameters` opts declared fields into the exported schema. `public_definitions` opts local `$defs` into offline inlining. Wrangles validates the effective parameters against all applicable Draft 2020-12 schemas. Schema defaults are annotations. Private annotations and unrestricted kwargs stay out of the ExAPI Catalog. Permitted extra kwargs remain usable in Python and recipes. [Generator entry point](../schema/generate_api_catalog.py) · [Request and ExAPI Catalog tests](../tests/test_api_catalog.py)
@@ -94,7 +96,7 @@ The field records policy. The inventory records the observed deployment and any 
 
 ### Backend Actions and Fixed Key IDs
 
-The packaged XL ExAPI Catalog exposes the lookup trainer and Notes Writer selections in the table above. Their shared operation bindings restrict `models` to the choices each service implements. Lookup-DIY builds the index. API-Core invokes the saved Notes Writer, whose own model settings still need to adopt the XL `summarize` policy. [Notes Writer adoption](https://github.com/wrangleworks/WranglesPY/issues/1206)
+The packaged XL ExAPI Catalog exposes the lookup trainer and Notes Writer selections in the table above. Lookup-DIY builds the index. For `notes.actions.summarize`, the public tuning field is `reasoning`. The choice’s `defaults.reasoning.effort` supplies the value checked by the resolver. XL submits the Notes request to API-Core. The saved Notes Writer still needs to adopt that selection. [Notes Writer adoption](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
 For example, the following entries belong in a complete v5 replacement for an environment that has verified its lookup trainer’s public OpenAI key ID. The example ID is synthetic.
 

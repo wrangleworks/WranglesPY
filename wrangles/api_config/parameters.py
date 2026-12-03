@@ -205,6 +205,14 @@ def parameter_validator(schema, *, partial=False):
     return (_DefaultsValidator if partial else Draft202012Validator)(schema, registry=Registry())
 
 
+def allows_parameter_default(schema, values, *, partial):
+    """Evaluate the tuning rule even when a Catalog choice still needs request inputs."""
+    errors = parameter_validator(schema).iter_errors(values)
+    # Keep conditional, enum and prohibition checks. Only a missing input may
+    # be supplied later, and the complete invocation must satisfy every rule.
+    return all(partial and error.validator in {"required", "dependentRequired", "minProperties"} for error in errors)
+
+
 def validate_parameters(schema, values, *, partial=False):
     for error in parameter_validator(schema, partial=partial).iter_errors(values):
         path = ".".join(str(part) for part in error.absolute_path) or "parameters"

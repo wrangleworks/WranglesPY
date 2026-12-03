@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 import requests
 import yaml
+from jsonschema import Draft202012Validator
 
 import wrangles
 from wrangles import ai_cache, ai_config, api_config
@@ -402,6 +403,54 @@ def test_packaged_service_actions_have_xl_defaults():
     summary = xl_operations["notes"]["actions"]["summarize"]
     notes = api_config.resolve("notes", caller="wranglesxl", action="summarize", snapshot=snapshot)
     assert notes.defaults["reasoning"] == summary["choices"][0]["defaults"]["reasoning"] == {"effort": "low"}
+
+
+def test_every_packaged_choice_resolves_with_its_advertised_defaults(caller):
+    snapshot = api_config.load_snapshot()
+    operations = api_config.export_catalog(snapshot)["callers"][caller]["operations"]
+    for operation, entry in operations.items():
+        for action_name, cell in entry["actions"].items():
+            for choice in cell["choices"]:
+                selection = {key: choice[key] for key in ("provider", "api", "model") if key in choice}
+                inputs = {"target_language": "DE"} if operation == TRANSLATE else {}
+                resolved = api_config.resolve(operation, action=action_name, snapshot=snapshot,
+                                              parameters=inputs, **selection)
+                assert resolved.choice.status == choice["status"]
+                assert all(choice[key] == value for key, value in resolved.choice.selection().items())
+                public = dict(choice["defaults"].get("parameters", {}), **inputs)
+                for key, value in choice["defaults"].items():
+                    if key == "reasoning":
+                        public[key] = value["effort"]
+                    elif key == "text":
+                        public["verbosity"] = value["verbosity"]
+                    elif key == "task":
+                        public[key] = value
+                if "parameter_schema" in choice:
+                    Draft202012Validator(choice["parameter_schema"]).validate(public)
+                assert {key: resolved.parameters[key] for key in public} == public
+
+
+def test_xl_notes_validates_the_reasoning_its_catalog_advertises(replace):
+    config = api_config.load_snapshot().config
+    cell = config["callers"]["wranglesxl"]["operations"]["notes"]["actions"]["summarize"]
+    cell["parameter_schema"] = {
+        "required": ["reasoning"], "properties": {"reasoning": {"enum": ["low", "medium"]}},
+    }
+    replace(config)
+    selection = {"caller": "wranglesxl", "action": "summarize"}
+    choice, = api_config.export_catalog()["callers"]["wranglesxl"]["operations"]["notes"]["actions"]["summarize"]["choices"]
+    assert choice["defaults"] == {"reasoning": {"effort": "low"}}
+    assert set(choice["parameter_schema"]["properties"]) == {"reasoning"}
+    for options, expected in [({}, "low"), ({"reasoning": "medium"}, "medium")]:
+        resolved = api_config.resolve("notes", **selection, parameters=options)
+        assert resolved.defaults["reasoning"]["effort"] == resolved.parameters["reasoning"] == expected
+    with pytest.raises(ValueError, match="reasoning"):
+        api_config.resolve("notes", **selection, parameters={"reasoning": "high"})
+
+    cell["defaults"] = {"parameters": {"reasoning": "high"}}
+    replace(config)
+    with pytest.raises(ValueError, match="reasoning"):
+        api_config.export_catalog()
 
 
 def test_service_actions_export_only_verified_bindings_for_the_selected_environment(tmp_path):

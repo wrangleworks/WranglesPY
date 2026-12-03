@@ -1,6 +1,6 @@
 # Outbound API Operation Inventory
 
-**Review snapshot · November 28, 2026.** This inventory traces Wrangles operations and GitHub tests to the code that sends each provider request and selects its credential. It covers AI inference, search, embeddings and translation.
+This inventory traces AI inference, search, embeddings and translation to the code that sends each provider request and selects its credential. The provider inventory dates from November 28, 2026. The PY and XL GitHub Actions test coverage was reviewed on December 2, 2026.
 
 The **External API Registry** (ExAPI Registry) is the YAML we maintain. The packaged v5 ExAPI Registry defines **13** operations. The **External API Catalog** (ExAPI Catalog) is the generated JSON that lists available choices and defaults by caller, operation and action. PY and XL both have `run` selections for `ai.decisions` (alias: `ai.answers`), `embeddings`, `extract.ai`, `search.ai_mode` and `translate`. XL also has `edit` for `extract.ai` and `lookup.semantic`, and `summarize` for Notes. [Registry YAML][py-config] · [Catalog JSON][py-callers] · [Caller selections](api_configuration.md#caller-selections)
 
@@ -127,12 +127,18 @@ Each typed decision operation has its own ExAPI Registry settings. The generated
 
 Each GitHub Actions test job is a workload. Its tests use the same action and operation names as the corresponding product features. A test can call the provider with a job credential, invoke a backend that supplies its own credential, or mock the request. Attribution to an individual job requires both run and billing evidence.
 
-**Five WranglesPY job definitions run the live suites.** They are CI `pytest` and conditional `test-container`, plus tagged-release `pytest`, `pytest-macos` and `test-container`. A matrix can run the same request more than once. Today those jobs populate `OPENAI_API_KEY` from a GitHub Actions secret. [CI matrix][ci-matrix] · [CI container][ci-container] · [Release matrix][tag-matrix] · [Release macOS][tag-mac] · [Release container][tag-container]
+**WranglesPY.** A PR to `main` runs the full suite six times across Windows and Ubuntu. Each job can call the providers and hosted services listed below. The separate Ubuntu job regenerates the packaged ExAPI Catalog once, offline. On qualifying pushes, `test-container` runs the suite against the installed CI image. Tagged-release `pytest`, `pytest-macos` and `test-container` bring the total to five live job definitions. They currently receive `OPENAI_API_KEY` from GitHub Actions secrets. [PR and push workflow](../.github/workflows/ci.yml) · [Tagged-release workflow](../.github/workflows/publish-tagged.yml)
+
+**WranglesXL.** PR CI and the DEV build run Jest. The extraction editor, run wrangle, recipe editor and Notes tests listed below exercise UI and request contracts with test doubles. The XL test steps require no external model key. The production workflow promotes an existing image. The DEV save → reopen → run check exercises the deployed services separately. [PR workflow][xl-ci-jest] · [DEV Jest results](https://github.com/wrangleworks/WranglesXL/actions/runs/46909218600/job/143559756088) · [DEV build][xl-dev-jest] · [Production promotion](https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/.github/workflows/deploy-prod.yml#L3-L8) · [XL acceptance criteria][xl-catalog-adoption]
 
 | Action \* Operation (wrangle) | GitHub test workload | Provider use, credential and evidence |
 | --- | --- | --- |
-| `run` \* `extract.ai` | WranglesPY live suites | Extraction tests use the job’s `OPENAI_API_KEY` for OpenAI Responses. The retired Chat Completions case checks rejection before HTTP. A saved-extraction fixture selects its model with the `test` role. [Extraction][test-extract] · [Chat Completions][test-chat] · [Test model role][test-role] |
-| `run` \* `generate.ai` | WranglesPY live suites | Generation calls OpenAI Responses with the job’s `OPENAI_API_KEY`. [Generation][test-generate] |
+| `run` \* `extract.ai` | WranglesPY live suites | Inline tests that omit the model use the PY action default, `gpt-6-luna`. Saved-schema integration tests using the `test` role substitute `gpt-6.1-terra` on a local copy of the saved definition. Both use OpenAI Responses. Chat Completions retirement and the adapter for explicitly re-enabled deployments have offline coverage. [Extraction tests][test-extract] · [Saved-model fixture][test-role] · [Adapter tests](../tests/test_openai_extract_ai.py) |
+| `run` \* `extract.ai` and `run` \* `create.embeddings` | WranglesPY caller contract tests | Set the origin to PY or XL, load the packaged or a replacement ExAPI Registry and compare the generated choices with captured provider payloads. These tests exercise the Python runtime with XL policy. [Catalog choices](../tests/test_api_catalog.py) · [Extraction requests](../tests/test_openai_extract_ai.py) · [Embedding requests](../tests/test_ai_caller_config.py) |
+| `edit` \* `extract.ai` | WranglesXL editor tests | The current tests assert a hard-coded Luna/Sol list, `none` and `low`, and saved-model handling. Catalog adoption replaces those list assertions with an XL `edit` fixture, including Terra migration, inheritance and unavailable choices. [Schema tests][xl-schema-tests] · [Editor tests][xl-editor-tests] |
+| `run` \* `extract.ai` | WranglesXL run wrangle and recipe editor tests | The standalone test captures `executeRecipe` and checks the saved `model_id` in the generated recipe. The recipe editor tests mock that same SDK call. For Catalog adoption, verify that both carry the XL origin and preserve omitted settings. [Standalone request][xl-run-tests] · [Recipe editor request][xl-recipe-tests] |
+| `summarize` \* Notes | WranglesXL Notes tests | The dialog mocks `generateNotes`. Route tests use a mocked HTTP client to check the environment-specific `/notes` request. The backend owns the writer’s provider call. [Generation][xl-notes-tests] · [Routing][xl-notes-route-tests] |
+| `run` \* `generate.ai` | WranglesPY live suites | Generation calls OpenAI Responses with the job’s `OPENAI_API_KEY`. Tests that omit the model use the configured `gpt-6.1-terra` default. [Generation][test-generate] |
 | `run` \* `create.embeddings` | WranglesPY OpenAI embeddings tests | Calls OpenAI embeddings with the job’s `OPENAI_API_KEY`. [Embeddings][test-openai-emb] |
 | `run` \* `search.find_links` | WranglesPY classic search tests | Calls SerpAPI with the job’s `SERPAPI_API_KEY`. [Classic search][test-classic] |
 | `run` \* `search.retrieve_link_content` | WranglesPY URL retrieval tests | Calls Gemini URL Context with the job’s `GEMINI_API_KEY`. [URL retrieval][test-gemini] |
@@ -246,17 +252,21 @@ The inspected Lookup-DIY serving jobs list a key but select only CORS preflight 
 [rai-session]: https://github.com/wrangleworks/WranglesAgent/blob/caf2d90ee0a6dd497e3bba9e3608354510a69630/src/app/responses_runtime.py#L342-L354
 [rai-run]: https://github.com/wrangleworks/WranglesAgent/blob/caf2d90ee0a6dd497e3bba9e3608354510a69630/src/app/responses_runtime.py#L391-L407
 [rai-key]: https://github.com/wrangleworks/WranglesAgent/blob/caf2d90ee0a6dd497e3bba9e3608354510a69630/README.md#L360-L365
-[ci-matrix]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/.github/workflows/ci.yml#L113-L123
-[ci-container]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/.github/workflows/ci.yml#L260-L294
 [tag-matrix]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/.github/workflows/publish-tagged.yml#L114-L125
-[tag-mac]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/.github/workflows/publish-tagged.yml#L176-L186
-[tag-container]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/.github/workflows/publish-tagged.yml#L251-L279
 [test-extract]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/tests/recipes/wrangles/test_extract.py#L3668-L3685
-[test-chat]: ../tests/recipes/wrangles/test_extract.py
 [test-py-lookup-build]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/tests/connectors/test_train.py#L1161-L1188
 [test-generate]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/tests/recipes/wrangles/test_generate.py#L7-L38
 [test-openai-emb]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/tests/test_wrangles.py#L324-L344
 [test-role]: ../tests/conftest.py
+[xl-catalog-adoption]: https://github.com/wrangleworks/WranglesXL/issues/1259
+[xl-ci-jest]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/.github/workflows/ci.yml#L65-L76
+[xl-dev-jest]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/.github/workflows/deploy-dev.yml#L96-L108
+[xl-schema-tests]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/src/tests/extractAISchema.test.ts#L140-L147
+[xl-editor-tests]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/src/tests/extractAISettingsPanel.test.tsx#L41-L125
+[xl-run-tests]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/src/tests/standaloneExtractAI.test.ts#L47-L93
+[xl-recipe-tests]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/src/tests/runRecipeMetadata.test.tsx#L12-L30
+[xl-notes-tests]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/src/tests/notesGeneration.test.tsx#L150-L161
+[xl-notes-route-tests]: https://github.com/wrangleworks/WranglesXL/blob/3aeaf71b2cef2cdb55239513972e135e2dea7246/src/tests/notesRouting.test.ts#L4-L30
 [test-classic]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/tests/recipes/wrangles/test_search.py#L18-L43
 [test-gemini]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/tests/recipes/wrangles/test_search.py#L423-L445
 [test-pilot]: https://github.com/wrangleworks/WranglesPY/blob/729ccadae299b564793ec986ca72ec92b4fcd25e/tests/test_api_catalog.py#L35-L46
