@@ -110,10 +110,16 @@ configuration guard use Python 3.13.
 
 Python 3.15 compatibility validation is tracked in [#1314](https://github.com/wrangleworks/WranglesPY/issues/1314).
 The current pandas `<3` requirement and NumExpr have no CPython 3.15 wheels;
-installation on that interpreter requires source builds. The Windows lxml
-workaround below remains specific to Python 3.14; lxml publishes a standard
-CPython 3.15 Windows wheel on PyPI. Python 3.15 is not yet added to the package's
-supported-version classifiers while validation is incomplete.
+pip builds those dependencies on the installing user's machine. This project
+does not currently publish prebuilt dependency wheels for that combination.
+[CI built pandas 2.3.3 and NumExpr successfully on Linux and Windows, but the
+Linux 3.15 tests then segfaulted inside pandas' timedelta conversion](https://github.com/wrangleworks/WranglesPY/actions/runs/46936022490).
+Building successfully does not establish runtime compatibility. Python 3.15
+validation is blocked by this crash and is not included in the package's
+supported-version classifiers.
+
+The Windows lxml workaround below remains specific to Python 3.14; lxml
+publishes a standard CPython 3.15 Windows wheel on PyPI.
 
 The CI test image uses Python 3.13. XL recipe backend builds and tests in
 `wrangleworks/Lambda-Recipes` also configure Python 3.13; changing this test
