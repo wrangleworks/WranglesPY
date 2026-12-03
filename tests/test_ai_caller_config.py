@@ -50,6 +50,7 @@ def chat_transport(monkeypatch):
 
 @pytest.fixture
 def configured_ai(monkeypatch, tmp_path):
+    monkeypatch.setattr(wrangles.auth, "get_applied_permission_group", lambda: None)
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
     ai_config.clear_cache()
     config = ai_config.load()
@@ -248,7 +249,7 @@ def test_embeddings_use_configured_defaults_at_request_time(configured_ai, embed
 @pytest.mark.parametrize("via_recipe", [False, True])
 def test_embeddings_explicit_options_override_config(configured_ai, embedding_transport, via_recipe):
     options = {
-        "api_key": "fake-key", "model": "private-embedding-model",
+        "api_key": "fake-key", "model": "Private-Embedding-Model",
         "url": "https://proxy.example/v1/embeddings", "provider": "openai",
         "batch_size": 2, "threads": 1, "timeout": 9, "retries": 0,
         "precision": "float32", "dimensions": 2,
@@ -280,7 +281,7 @@ def test_embeddings_explicit_options_override_config(configured_ai, embedding_tr
 ])
 def test_embeddings_preserve_jina_inference_and_format(configured_ai, embedding_transport, options, expected_url):
     result = openai.embeddings(
-        "hello", "fake-key", model="private-jina-model", task="retrieval.query",
+        "hello", "fake-key", model="Private-Jina-Model", task="retrieval.query",
         encoding_format="base64", **options,
     )
     assert isinstance(result, np.ndarray)

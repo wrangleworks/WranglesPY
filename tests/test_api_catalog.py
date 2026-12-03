@@ -202,7 +202,7 @@ def test_replacement_changes_default_route_alternative_settings_and_alias_cache(
     router = config["providers"]["openrouter"]["apis"]["decisions"]
     router.update(endpoint="https://decisions.example/alpha", defaults={"request_timeout_seconds": 8})
     model = config["providers"]["microsoft"]["models"][MICROSOFT["model"]]
-    model["routed_via"]["request_model"] = "microsoft/custom-deployment"
+    model["routed_via"]["request_model"] = "Microsoft/Custom-Deployment"
     model["defaults"] = {"request_timeout_seconds": 4}
     action(config, DECISIONS).update(default_selection=MICROSOFT, defaults={"cache": {"enabled": True}, "retries": 0})
     path = replace(config)
@@ -218,10 +218,13 @@ def test_replacement_changes_default_route_alternative_settings_and_alias_cache(
         "selection": "caller", "request_timeout_seconds": "model", "retries": "caller", "decimals": "explicit", "cache.enabled": "explicit",
     }
     wrangles.ai.answers("part", QUESTIONS)
-    wrangles.ai.decisions("part", QUESTIONS, provider="openrouter", protocol="decisions", model="microsoft/custom-deployment")
+    wrangles.ai.decisions("part", QUESTIONS, provider="openrouter", protocol="decisions", model="Microsoft/Custom-Deployment")
+    wrangles.ai.decisions("part", QUESTIONS, provider="microsoft", model="MICROSOFT-DECISION-1")
     assert len(network) == 1
     url, body, key, timeout = network[0]
-    assert (url, body["model"], key, timeout) == ("decisions.example/alpha", "microsoft/custom-deployment", "Bearer offline-openrouter", 4)
+    assert (url, body["model"], key, timeout) == ("decisions.example/alpha", "Microsoft/Custom-Deployment", "Bearer offline-openrouter", 4)
+    with pytest.raises(ValueError, match="Unknown model"):
+        wrangles.ai.decisions("part", QUESTIONS, provider="openrouter", model="microsoft/custom-deployment")
     wrangles.ai.decisions("part", QUESTIONS, cache=False, retries=0, decimals=0)
     assert len(network) == 2
 
@@ -779,7 +782,7 @@ def test_deprecated_api_and_model_warn_once_for_a_batched_decision(replace, netw
 
 
 def test_xl_saved_sol_must_migrate_to_terra_when_edited():
-    saved = {"model": "gpt-6-sol", "reasoning": {"effort": "high"}}
+    saved = {"model": " GpT-6-Sol ", "reasoning": {"effort": "high"}}
     def select(action, **options):
         return api_config.resolve("extract.ai", caller="wranglesxl", action=action, **options)
     run = select("run", saved=saved)
@@ -793,7 +796,7 @@ def test_xl_saved_sol_must_migrate_to_terra_when_edited():
     for proposed in (None, "gpt-6-sol", "gpt-6-luna"):
         with pytest.raises(ValueError, match="Select gpt-6.1-terra"):
             select("edit", saved=saved, model=proposed)
-    edited = select("edit", saved=saved, model="gpt-6.1-terra", overrides={"reasoning": {"effort": "low"}})
+    edited = select("edit", saved=saved, model="GPT-6.1-TERRA", overrides={"reasoning": {"effort": "low"}})
     assert edited.choice.model == "gpt-6.1-terra"
 
 

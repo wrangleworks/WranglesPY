@@ -77,6 +77,10 @@ class Choice:
                 return status
         return "active"
 
+    def matches_model(self, value):
+        """Registry names are lowercase. A routed request ID keeps its provider's spelling."""
+        return value is not None and (self.model == value.lower() or self.request_model == value)
+
     def selection(self):
         result = {"provider": self.provider, "api": self.api}
         if self.model is not None:
@@ -218,7 +222,7 @@ def _select(config, options, selection, operation, provider, model, api):
             route = candidates[0].transport
             ai_config._require_api(config["providers"][route]["apis"], route, api)
     if model is not None:
-        matches = [c for c in candidates if model in (c.model, c.request_model)]
+        matches = [c for c in candidates if c.matches_model(model)]
         if matches:
             candidates = matches
         else:
@@ -459,10 +463,12 @@ def resolve(operation, *, caller=None, action=ACTION, provider=None, api=None,
         replacement = ai_config._model_entry(config, choice.provider, choice.model).get("replacement")
         hint = f" Use {replacement}." if replacement else ""
         raise ValueError(f"Model {choice.provider}/{choice.model} is retired.{hint}")
-    replacement = cell.get("saved_model_replacements", {}).get(saved_model)
+    replacements = cell.get("saved_model_replacements", {})
+    previous = next((c.model for c in options if c.model in replacements and c.matches_model(saved_model)), None)
+    replacement = replacements.get(previous)
     if action == "edit" and replacement and choice.model != replacement:
-        raise ValueError(f"Select {replacement} to save changes to an extraction using {saved_model}.")
-    saved_run = action == "run" and replacement and choice.model == saved_model
+        raise ValueError(f"Select {replacement} to save changes to an extraction using {previous}.")
+    saved_run = action == "run" and replacement and choice.model == previous
     if not saved_run and choice not in caller_choices(options, cell):
         raise ValueError(f"Model {choice.model!r} is unavailable for {caller}/{operation}/{action}.")
     resolved = _effective(config, operation, choice, cell, policy, overrides or {}, parameters or {}, False,

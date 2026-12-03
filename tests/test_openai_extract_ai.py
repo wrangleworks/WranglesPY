@@ -1162,8 +1162,8 @@ def test_ai_defaults_are_packaged_and_public():
 
 @pytest.mark.parametrize("settings,reason", [
     ({"model": "gpt-4o"}, "gpt-4o is retired"),
-    ({"model": "gpt-4o-mini"}, "gpt-4o-mini is retired"),
-    ({"model": "gpt-6-luna-2099-01-01"}, "Unknown model"),
+    ({"model": "GPT-4o-MINI"}, "gpt-4o-mini is retired"),
+    ({"model": "GPT-6-LUNA-2099-01-01"}, "Unknown model"),
     ({"protocol": "chat"}, "chat_completions is retired.*responses"),
     ({"protocol": "chat_completion"}, "chat_completions is retired.*responses"),
     ({"protocol": "chat_completions"}, "chat_completions is retired.*responses"),
@@ -1177,7 +1177,7 @@ def test_packaged_extraction_blocks_retired_and_unknown_selections_before_http(m
 
 def test_xl_saved_sol_runs_and_warns_once_for_all_rows(monkeypatch, caplog):
     monkeypatch.setattr(extract._data, "model_content", lambda _: {
-        "Settings": {"GPTModel": "gpt-6-sol", "ReasoningEffort": "high"},
+        "Settings": {"GPTModel": " GpT-6-SoL ", "ReasoningEffort": "high"},
         "Columns": ["Find", "Type"], "Data": [["length", "string"]],
     })
     sent = []
@@ -1251,6 +1251,7 @@ def test_extract_uses_selected_catalog_model_defaults(
 
 @pytest.fixture
 def extraction_config(monkeypatch, tmp_path):
+    monkeypatch.setattr("wrangles.auth.get_applied_permission_group", lambda: None)
     config = ai_config.load()
     override = tmp_path / "ai-caller.yml"
 
@@ -2554,7 +2555,7 @@ def test_saved_and_inline_requests_match_the_caller_catalog(extraction_config, m
     snap = api_config.load_snapshot()
     catalog = api_config.export_catalog(snap)["callers"][caller]["operations"]["extract.ai"]["actions"]["run"]
     choices = {c["model"]: c["defaults"] for c in catalog["choices"] if c["api"] == protocol}
-    saved = {"Settings": {"GPT Model Name": " gpt-6.1-terra ", "ReasoningEffort": " LOW "},
+    saved = {"Settings": {"GPT Model Name": " GpT-6.1-Terra ", "ReasoningEffort": " LOW "},
              "Columns": ["Find", "Type"], "Data": [["length", "string"]]}
     original = deepcopy(saved)
     monkeypatch.setattr(extract._data, "model_content", lambda _: saved)
@@ -2563,8 +2564,9 @@ def test_saved_and_inline_requests_match_the_caller_catalog(extraction_config, m
                         lambda **kw: calls.append(kw) or _successful_extraction_response(protocol))
     cases = [
         ({"output": {"length": {"type": "string"}}}, catalog["default_selection"]["model"], None),
+        ({"output": {"length": {"type": "string"}}, "model": " GPT-6-LuNa "}, "gpt-6-luna", None),
         ({"model_id": "saved"}, "gpt-6.1-terra", "low"),
-        ({"model_id": "saved", "model": "gpt-6-luna"}, "gpt-6-luna", "low"),
+        ({"model_id": "saved", "model": " GPT-6-LuNa "}, "gpt-6-luna", "low"),
         ({"model_id": "saved", "model": "gpt-6-luna", "reasoning": "none"}, "gpt-6-luna", "none"),
     ]
     with api_config.caller_context(caller):

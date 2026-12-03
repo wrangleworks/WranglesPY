@@ -54,6 +54,8 @@ print(decision.choice.request_model, decision.provenance["request_model"])
 
 For `extract.ai`, the call's explicit model wins over a saved model, followed by the caller's configured selection. Reasoning follows the same order. For example, omitting `model` runs a saved Sol definition with Sol. Passing `model="gpt-6-luna"` uses Luna's tuning for that call. A saved effort of `low` applies in either case until the caller explicitly supplies another effort. The saved definition keeps its original settings.
 
+Provider model names in caller actions match the ExAPI Registry regardless of capitalization. A saved `GPT-6-SOL` follows the same run and edit rules as `gpt-6-sol`. The request uses the registered spelling. When selecting by a routed provider’s `request_model`, use that identifier’s exact spelling.
+
 The packaged ExAPI Catalog has `wranglespy` run selections and `wranglesxl` run and edit selections for extraction. A trusted Python host can wrap a run in `with wrangles.api_config.caller_context("wranglesxl"):`. Batch and concurrent wrangles and the concurrent and matrix connectors carry that caller into both thread and process workers. The XL client, Core and Lambda still need to pass the origin across their service boundaries before XL can use this path. See [XL editor adoption](https://github.com/wrangleworks/WranglesXL/issues/1259).
 
 Each action in the ExAPI Catalog lists its default selection and eligible choices with their own resolved public defaults. A routed choice names the intermediary and API. The transport endpoint, provider credentials and wire model stay with the adapter.
