@@ -13,7 +13,7 @@ import requests
 import yaml
 
 import wrangles
-from wrangles import ai_config, openai, search
+from wrangles import ai_config, api_config, openai, search
 from wrangles.clients import gemini
 
 
@@ -50,10 +50,19 @@ def chat_transport(monkeypatch):
 
 @pytest.fixture
 def configured_ai(monkeypatch, tmp_path):
+    monkeypatch.setattr(wrangles.auth, "get_applied_permission_group", lambda: None)
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
     ai_config.clear_cache()
     config = ai_config.load()
-    config["operations"]["embeddings"]["defaults"].update({
+    for provider, names in (("openai", ["private-embedding-model"]),
+                            ("jina", ["private-jina-model"]),
+                            ("google", ["custom-model", "private-google-model"])):
+        for name in names:
+            config["providers"][provider]["models"][name] = {
+                "status": "active", "date_added": "2026_12_01", "date_updated": "2026_12_01",
+                "apis": ["generate_content" if provider == "google" else "embeddings"],
+            }
+    config["operations"]["embeddings"]["actions"]["run"]["defaults"].update({
         "default_concurrency": 1,
         "request_timeout_seconds": 7.25,
         "retries": 2,
@@ -240,7 +249,7 @@ def test_embeddings_use_configured_defaults_at_request_time(configured_ai, embed
 @pytest.mark.parametrize("via_recipe", [False, True])
 def test_embeddings_explicit_options_override_config(configured_ai, embedding_transport, via_recipe):
     options = {
-        "api_key": "fake-key", "model": "private-embedding-model",
+        "api_key": "fake-key", "model": "Private-Embedding-Model",
         "url": "https://proxy.example/v1/embeddings", "provider": "openai",
         "batch_size": 2, "threads": 1, "timeout": 9, "retries": 0,
         "precision": "float32", "dimensions": 2,
@@ -272,7 +281,7 @@ def test_embeddings_explicit_options_override_config(configured_ai, embedding_tr
 ])
 def test_embeddings_preserve_jina_inference_and_format(configured_ai, embedding_transport, options, expected_url):
     result = openai.embeddings(
-        "hello", "fake-key", model="private-jina-model", task="retrieval.query",
+        "hello", "fake-key", model="Private-Jina-Model", task="retrieval.query",
         encoding_format="base64", **options,
     )
     assert isinstance(result, np.ndarray)
@@ -301,13 +310,82 @@ def test_embeddings_model_dimensions_default_and_explicit_override(configured_ai
     assert [call["json"]["dimensions"] for call in embedding_transport] == [3, 4]
 
 
+@pytest.fixture(params=["python", "recipe"])
+def call_embeddings(request, monkeypatch):
+    def unexpected_connection(*args, **kwargs):
+        pytest.fail("The embeddings contract test attempted a network connection")
+
+    monkeypatch.setattr("socket.socket.connect", unexpected_connection)
+
+    def call(**options):
+        if request.param == "python":
+            return openai.embeddings(["hello"], "fake-key", **options)
+        step = {"input": "text", "output": "vector", "api_key": "fake-key", **options}
+        return wrangles.recipe.run(
+            {"wrangles": [{"create.embeddings": step}]},
+            dataframe=pd.DataFrame({"text": ["hello"]}),
+            variables={"applied_permission_group": None},
+        )["vector"].tolist()
+
+    return call
+
+
+def test_embeddings_validates_required_jina_task(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    provider_model = "jina-embeddings-v3"
+    schema = config["providers"]["jina"]["models"][provider_model]["parameter_schema"]
+    schema.update(required=["task"], additionalProperties=False)
+    save()
+
+    with pytest.raises(ValueError, match="required"):
+        call_embeddings(provider="jina", model=provider_model)
+    assert embedding_transport == []
+
+    call_embeddings(provider="jina", model=provider_model, task="classification", encoding_format="base64")
+    assert [call["json"] for call in embedding_transport] == [
+        {"model": provider_model, "input": ["hello"], "task": "classification"}
+    ]
+
+
+def test_embeddings_validates_final_openai_dimensions(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    model = config["providers"]["openai"]["models"]["text-embedding-3-small"]
+    model.setdefault("defaults", {})["parameters"] = {"dimensions": 3}
+    model["parameter_schema"] = {
+        "type": "object", "required": ["dimensions"],
+        "properties": {"dimensions": {"type": "integer", "minimum": 1}},
+    }
+    save()
+
+    call_embeddings()
+    call_embeddings(dimensions=2)
+    with pytest.raises(ValueError, match="dimensions"):
+        call_embeddings(dimensions=0)
+    assert [call["json"]["dimensions"] for call in embedding_transport] == [3, 2]
+
+
+def test_embeddings_decodes_configured_openai_encoding(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    model = config["providers"]["openai"]["models"]["text-embedding-3-small"]
+    model.setdefault("defaults", {})["parameters"] = {"encoding_format": "float"}
+    save()
+
+    numeric = call_embeddings()
+    binary = call_embeddings(encoding_format="base64")
+    assert [list(vector) for vector in numeric] == [[5.0, 1.25]]
+    assert [list(vector) for vector in binary] == [[5.0, 1.25]]
+    with pytest.raises(ValueError, match="encoding_format"):
+        call_embeddings(encoding_format="csv")
+    assert [call["json"]["encoding_format"] for call in embedding_transport] == ["float", "base64"]
+
+
 def test_embeddings_selects_configured_jina_model_and_task(configured_ai, embedding_transport):
     config, save = configured_ai
     config["providers"]["jina"]["models"]["configured-jina-model"] = {
-        "status": "active", "default_for": ["embeddings"],
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active", "apis": ["embeddings"],
         "defaults": {"task": "retrieval.passage", "dimensions": 3},
-        "supported_values": {},
     }
+    config["callers"]["wranglespy"]["operations"]["embeddings"]["actions"]["run"]["default_selection"].update(provider="jina", model="configured-jina-model")
     save()
     result = openai.embeddings("hello", "fake-key", provider="jina")
     assert result.shape == (3,)
@@ -352,7 +430,7 @@ def test_embeddings_uses_task_enum_from_override_catalog(configured_ai, embeddin
     config, save = configured_ai
     model = config["providers"]["jina"]["models"]["jina-embeddings-v5-omni-small"]
     model["defaults"]["task"] = "custom-default"
-    model["supported_values"]["task"] = ["custom-default", "custom-query"]
+    model["parameter_schema"]["properties"]["task"]["enum"] = ["custom-default", "custom-query"]
     save()
     options = {"provider": "jina", "model": "jina-embeddings-v5-omni-small"}
     openai.embeddings("hello", "fake-key", **options)
@@ -399,7 +477,8 @@ def test_embeddings_forward_supported_request_defaults(configured_ai, embedding_
 def test_embeddings_warns_once_per_operation_not_per_batch(configured_ai, embedding_transport, caplog):
     config, save = configured_ai
     config["providers"]["openai"]["models"]["old-embedding-model"] = {
-        "status": "deprecated", "default_for": [],
+        "apis": ["embeddings"],
+        "date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "deprecated", "default_for": [],
     }
     save()
     for _ in range(2):
@@ -422,21 +501,51 @@ def test_embeddings_explicit_zero_retries_remains_zero(configured_ai, monkeypatc
     assert len(calls) == 1
 
 
-def test_embeddings_reads_changed_model_role_at_call_time(configured_ai, embedding_transport):
+def test_embeddings_reads_changed_caller_selection_at_call_time(configured_ai, embedding_transport):
     config, save = configured_ai
     original = ai_config.resolve("embeddings")["model"]
     openai.embeddings("hello", "fake-key")
     models = config["providers"]["openai"]["models"]
-    models["replacement-embedding-model"] = models.pop(original)
+    models["replacement-embedding-model"] = {**models[original], "default_for": []}
+    for caller in config["callers"].values():
+        caller["operations"]["embeddings"]["actions"]["run"]["default_selection"]["model"] = "replacement-embedding-model"
     save()
     openai.embeddings("hello", "fake-key")
     assert [call["json"]["model"] for call in embedding_transport] == [original, "replacement-embedding-model"]
 
 
-def test_embeddings_rejects_unsupported_configured_provider(configured_ai, monkeypatch):
-    monkeypatch.setattr(ai_config, "resolve", lambda *args, **kwargs: {"provider": "anthropic"})
-    with pytest.raises(ValueError, match="Provider must be"):
+def test_embeddings_use_the_originating_callers_catalog(configured_ai, embedding_transport, call_embeddings):
+    config, save = configured_ai
+    xl = config["callers"]["wranglesxl"]["operations"]["embeddings"]["actions"]["run"]
+    xl["default_selection"] = {"provider": "jina", "api": "embeddings", "model": "jina-embeddings-v5-omni-small"}
+    xl["defaults"] = {"parameters": {"task": "retrieval.passage"}}
+    save()
+    callers = api_config.export_catalog()["callers"]
+    for caller in ("wranglesxl", "wranglespy"):
+        action = callers[caller]["operations"]["embeddings"]["actions"]["run"]
+        provider_model = action["default_selection"]["model"]
+        choice = next(c for c in action["choices"] if c["model"] == provider_model)
+        with api_config.caller_context(caller):
+            vectors = call_embeddings()
+        assert [list(v) for v in vectors] == [[5.0, 1.25]]
+        payload = embedding_transport[-1]["json"]
+        assert payload["model"] == provider_model
+        if caller == "wranglesxl":
+            assert payload["task"] == choice["defaults"]["task"] == "retrieval.passage"
+            assert "encoding_format" not in payload
+        else:
+            assert payload["encoding_format"] == "base64"
+            assert "task" not in payload
+
+
+def test_embeddings_rejects_unsupported_configured_provider(configured_ai, embedding_transport):
+    config, save = configured_ai
+    selection = config["callers"]["wranglespy"]["operations"]["embeddings"]["actions"]["run"]["default_selection"]
+    selection["provider"] = "anthropic"
+    save()
+    with pytest.raises(ValueError, match="default_selection"):
         openai.embeddings("hello", "fake-key")
+    assert embedding_transport == []
 
 
 @pytest.fixture
@@ -515,6 +624,9 @@ def test_google_retrieval_uses_config_at_sdk_boundary(configured_ai, google_tran
     (None, "gemini-3.5-flash", "minimal"),
     ("gemini-3.6-flash", "gemini-3.6-flash", "minimal"),
     ("gemini-3.8-flash", "gemini-3.8-flash", "low"),
+    ("gemini-4-carbon", "gemini-4-carbon", "low"),
+    ("gemini-4-neon", "gemini-4-neon", "low"),
+    ("gemini-4-hydrogen", "gemini-4-hydrogen", "low"),
 ])
 def test_google_packaged_defaults_omit_temperature(google_transport, monkeypatch, model, expected_model, thinking_level):
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
@@ -525,7 +637,7 @@ def test_google_packaged_defaults_omit_temperature(google_transport, monkeypatch
         )
         assert google_transport["requests"][0]["model"] == expected_model
         assert "temperature" not in google_transport["requests"][0]["config"]
-        assert google_transport["requests"][0]["config"]["thinking_config"] == {"thinking_level": thinking_level}
+        assert google_transport["requests"][0]["config"]["thinking_config"] == {"thinking_level": thinking_level.upper()}
         assert google_transport["clients"][0]["http_options"]["timeout"] == 10000
         assert google_transport["clients"][0]["http_options"]["retry_options"]["attempts"] == 1
         assert result["error"] is None
@@ -643,7 +755,7 @@ def test_google_closes_client_when_request_fails(configured_ai, monkeypatch):
 @pytest.mark.parametrize("direct_client", [False, True])
 def test_google_deprecated_warning_per_operation(configured_ai, google_transport, caplog, direct_client):
     config, save = configured_ai
-    config["providers"]["google"]["models"]["old-google-model"] = {"status": "deprecated", "default_for": []}
+    config["providers"]["google"]["models"]["old-google-model"] = {"date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "deprecated", "default_for": []}
     save()
     urls = ["https://product.example/one", "https://product.example/two"]
     if direct_client:
@@ -669,39 +781,36 @@ def test_retrieval_preserves_generic_client_interface(configured_ai, monkeypatch
 
 
 @pytest.mark.parametrize("caller", ["client", "python", "recipe"])
-def test_google_explicit_unlisted_model_does_not_require_model_defaults(google_transport, monkeypatch, caller):
+def test_google_explicit_unlisted_model_fails_before_transport(google_transport, monkeypatch, caller):
     monkeypatch.delenv("WRANGLES_AI_CONFIG", raising=False)
     ai_config.clear_cache()
     model = "models/unlisted-google-model"
-    try:
+    with pytest.raises(ValueError, match="Unknown model"):
         if caller == "client":
-            result = gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
+            gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
                 "https://product.example/one", model_id=model, output_format="json",
             )
         elif caller == "python":
-            result = search.retrieve_link_content(
+            search.retrieve_link_content(
                 "https://product.example/one", model_id=model,
                 client_config={"api_key": "fake-key"},
             )
         else:
-            result = wrangles.recipe.run(
+            wrangles.recipe.run(
                 {"wrangles": [{"search.retrieve_link_content": {
                     "input": "url", "output": "page", "api_key": "fake-key", "model_id": model,
                 }}]},
                 dataframe=pd.DataFrame({"url": ["https://product.example/one"]}),
             )["page"].iloc[0][0]
-        assert result["error"] is None
-        assert result["extracted_content"] == {"name": "Synthetic"}
-        request = google_transport["requests"][0]
-        assert request["model"] == model
-        assert request["config"].get("temperature") is None
-    finally:
-        ai_config.clear_cache()
+    assert google_transport["requests"] == []
 
 
-@pytest.mark.parametrize("model", ["gemini-3.8-flash", "models/gemini-3.8-flash"])
+@pytest.mark.parametrize("model,level", [
+    ("gemini-3.8-flash", "low"), ("models/gemini-3.8-flash", "low"),
+    ("gemini-4-carbon", "high"), ("gemini-4-neon", "xhigh"), ("gemini-4-hydrogen", "xhigh"),
+])
 @pytest.mark.parametrize("custom_endpoint", [False, True])
-def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, model, custom_endpoint):
+def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, model, level, custom_endpoint):
     """Exercise the installed SDK's URL construction without sending a request."""
     import httpx
     from google import genai
@@ -709,13 +818,14 @@ def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, mo
     from google.genai import _api_client
 
     config, save = configured_ai
+    registry_id = model.removeprefix("models/")
     base_url = "https://proxy.example/google" if custom_endpoint else "https://generativelanguage.googleapis.com"
     version = "v1" if custom_endpoint else "v1beta"
     config["providers"]["google"]["apis"]["generate_content"]["endpoint"] = base_url
     config["operations"]["search.retrieve_link_content"]["defaults"]["api_version"] = version
     config["operations"]["search.retrieve_link_content"]["defaults"].pop("temperature")
-    config["providers"]["google"]["models"]["gemini-3.8-flash"]["defaults"]["temperature"] = 0.17
-    config["providers"]["google"]["models"]["gemini-3.8-flash"]["defaults"]["max_output_tokens"] = 500
+    config["providers"]["google"]["models"][registry_id]["defaults"]["temperature"] = 0.17
+    config["providers"]["google"]["models"][registry_id]["defaults"]["max_output_tokens"] = 500
     save()
     requests_sent = []
     clients = []
@@ -737,17 +847,17 @@ def test_google_sdk_builds_configured_request_url(configured_ai, monkeypatch, mo
     try:
         result = gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
             "https://product.example/one", model_id=model, output_format="json",
-            thinking_level="low", request_timeout_seconds=2, seed=19, maxOutputTokens=321,
+            thinking_level=level, request_timeout_seconds=2, seed=19, maxOutputTokens=321,
         )
         assert result["error"] is None
         assert result["extracted_content"] == {"name": "Synthetic"}
         assert len(requests_sent) == 1
         assert requests_sent[0].method == "POST"
-        assert str(requests_sent[0].url) == f"{base_url}/{version}/models/gemini-3.8-flash:generateContent"
+        assert str(requests_sent[0].url) == f"{base_url}/{version}/models/{registry_id}:generateContent"
         config_sent = json.loads(requests_sent[0].content)["generationConfig"]
         assert config_sent["temperature"] == 0.17
         thinking = config_sent["thinkingConfig"]
-        assert thinking.get("thinkingLevel", thinking.get("thinking_level")) == "LOW"
+        assert thinking.get("thinkingLevel", thinking.get("thinking_level")) == level.upper()
         assert config_sent["seed"] == 19
         assert config_sent["maxOutputTokens"] == 321
         assert requests_sent[0].headers["X-Server-Timeout"] == "2"
@@ -920,3 +1030,17 @@ def test_callers_resolve_concurrency_and_preserve_explicit_threads(
                 "https://product.example/one", client_config={"api_key": "fake-key"}, **options,
             )
     assert workers == [1, 3]
+
+
+@pytest.mark.parametrize("model,level,error", [
+    ("gemini-4-carbon", "xhigh", "thinking_level"),
+    ("gemini-4-neon", "minimal", "thinking_level"),
+    ("gemini-4-hydrogen", "minimal", "thinking_level"),
+    ("gemini-4-argon", "low", "Unknown model"),
+])
+def test_gemini_selections_fail_before_sdk_transport(google_transport, model, level, error):
+    with pytest.raises(ValueError, match=error):
+        gemini.GeminiURLContextClient(api_key="fake-key").retrieve(
+            "https://product.example/one", model_id=model, thinking_level=level,
+        )
+    assert google_transport["requests"] == []

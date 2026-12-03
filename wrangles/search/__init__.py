@@ -3,9 +3,8 @@ import math as _math
 
 # Import our client factory
 from ..clients import get_client as _get_client
-from ..clients.gemini import GeminiURLContextClient as _GeminiURLContextClient
+from ..clients.gemini import GeminiURLContextClient as _GeminiURLContextClient, retrieval_policy as _retrieval_policy
 from . import _ai_mode
-from .. import ai_config as _ai_config
 from .. import api_config as _api_config
 
 
@@ -52,6 +51,7 @@ def ai_mode(
     overrides = {key: value for key, value in (("default_concurrency", threads),
                  ("include_raw_response", include_raw_response)) if value is not _api_config.INHERIT}
     resolved = _api_config.resolve("search.ai_mode", provider=client, parameters=kwargs, overrides=overrides)
+    resolved.warn_if_deprecated()
     threads = resolved.defaults["default_concurrency"]
     include_raw_response = resolved.defaults["include_raw_response"]
     scalar = not isinstance(queries, list)
@@ -111,8 +111,6 @@ def _retrieve_link_content(
     **kwargs,
 ) -> list:
     """Retrieve ordered URL/prompt pairs with one policy and bounded worker pool."""
-    if thinking_level is not None and thinking_level not in ("minimal", "low", "medium", "high"):
-        raise ValueError("thinking_level must be minimal, low, medium, or high.")
     if request_timeout_seconds is not None and (
         isinstance(request_timeout_seconds, bool)
         or not isinstance(request_timeout_seconds, (int, float))
@@ -120,20 +118,11 @@ def _retrieve_link_content(
         or request_timeout_seconds <= 0
     ):
         raise ValueError("request_timeout_seconds must be a positive finite number.")
-    policy = _ai_config.resolve("search.retrieve_link_content", model=model_id)
-    overrides = {
-        key: value for key, value in (
-            ("thinking_level", thinking_level),
-            ("request_timeout_seconds", request_timeout_seconds),
-        ) if value is not None
-    }
-    policy.update(overrides)
-    if policy["provider"] != "google":
-        raise ValueError("URL content retrieval currently supports only the 'google' provider.")
-    if policy["protocol"] != "generate_content":
-        raise ValueError("Google URL content retrieval requires the 'generate_content' protocol.")
+    policy = _retrieval_policy(model_id, thinking_level, request_timeout_seconds)
+    overrides = {key: value for key, value in (
+        ("thinking_level", thinking_level), ("request_timeout_seconds", request_timeout_seconds),
+    ) if value is not None}
     model_id = policy["model"]
-    _ai_config.warn_if_deprecated(model_id, policy["provider"])
     threads = policy["default_concurrency"] if threads is None else threads
     if client_config is None: client_config = {}
         

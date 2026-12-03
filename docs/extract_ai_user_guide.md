@@ -6,8 +6,8 @@ directly in a recipe. Both routes compile to the same output contract.
 
 ## Model Defaults and Capabilities
 
-The External API Registry (ExAPI Registry) in `wrangles/ai_defaults.yml` supplies model defaults.
-The `extract.ai` default role selects `gpt-6-luna`. Omit `model` in ordinary
+The External API Registry (ExAPI Registry) supplies model defaults. [Registry YAML](../external_api_config/external_api_registry.yml)
+The packaged `extract.ai` caller default selects `gpt-6-luna`. Omit `model` in ordinary
 recipes to follow the configured default. Saved extraction model selection
 retains its existing precedence; saved model names are not automatically migrated.
 
@@ -162,8 +162,7 @@ wrangles:
 ```
 
 With `model_id`, `output` is the destination dataframe column or columns. The
-saved model supplies the attribute schema, model, general instructions, and
-reasoning effort.
+saved definition supplies the attribute schema and general instructions. An explicit provider `model` or `reasoning` overrides its saved setting for that run. Omitting the argument preserves the saved choice. If the definition also omits it, WranglesPY uses the caller's External API Registry selection.
 
 The Excel settings panel currently offers reasoning effort `none` (default) and
 `low`. It stores this as `ReasoningEffort` and the runtime maps it to the
