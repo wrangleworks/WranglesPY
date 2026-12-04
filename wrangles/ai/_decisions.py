@@ -378,7 +378,7 @@ def _run(data, questions, kind, *, api_key, model, provider, protocol, threads,
     policy = _cache.resolve_policy(settings.get("cache", {}), enabled=cache, ttl_seconds=cache_ttl,
                                   env_prefix="WRANGLES_AI_CACHE")
     _positive_number(policy.ttl_seconds, "cache_ttl")
-    _config.warn_if_deprecated(settings["model"], provider=settings["provider"])
+    _config.warn_if_deprecated(settings["model"], provider=settings["provider"], api=settings["protocol"])
     def key_for(plan):
         static_request = {"endpoint": url, "model": settings["model"], "questions": plan["wire"]}
         return _cache.make_key(namespace=operation, provider=settings["provider"],

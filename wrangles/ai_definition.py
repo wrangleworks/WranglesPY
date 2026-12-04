@@ -314,7 +314,7 @@ class CompiledAIDefinition:
 
     output: dict
     root_schema: dict
-    model: str
+    model: str | None
     messages: list
     reasoning: dict | None
     field_examples: tuple
@@ -1169,9 +1169,12 @@ class _Compiler:
         saved_model = None
         saved_messages = []
         saved_reasoning = None
-        for key in ("gptmodel", "aimodel", "model"):
-            if normalized_settings.get(key) not in (None, ""):
-                saved_model = normalized_settings[key]
+        for key in ("gptmodel", "aimodel", "model", "gptmodelname"):
+            value = normalized_settings.get(key)
+            if value is not None and not isinstance(value, str):
+                self.error(f"model_id.settings.{key}", "must be a string.")
+            if value and value.strip():
+                saved_model = value.strip()
                 if key != "model":
                     self.migration(f"model_id.settings.{key} mapped to model.")
                 break
@@ -1184,20 +1187,18 @@ class _Compiler:
                 )
 
         reasoning_effort = normalized_settings.get("reasoningeffort")
-        if reasoning_effort not in (None, ""):
-            reasoning_effort = str(reasoning_effort).strip().lower()
-            if reasoning_effort not in {"none", "low"}:
-                self.error(
-                    "model_id.settings.ReasoningEffort",
-                    "must be 'none' or 'low'.",
-                )
-            saved_reasoning = {"effort": reasoning_effort}
+        if reasoning_effort is not None:
+            if not isinstance(reasoning_effort, str):
+                self.error("model_id.settings.ReasoningEffort", "must be a string.")
+            if reasoning_effort.strip():
+                saved_reasoning = {"effort": reasoning_effort.strip().lower()}
 
         known_settings = {
             "additionalmessages",
             "aimodel",
             "generalinstructions",
             "gptmodel",
+            "gptmodelname",
             "instructions",
             "messages",
             "model",
@@ -1221,7 +1222,7 @@ def _message_list(value: _Any) -> list:
 def compile_definition(
     output: _Any,
     *,
-    model: str,
+    model: str | None = None,
     messages: _Any = None,
     examples: _Any = None,
     strict: bool = True,
@@ -1319,8 +1320,8 @@ def compile_definition(
             f"{', '.join(compiler.dynamic_paths)}. Fixed portions of the schema remain constrained."
         )
 
-    compiled_model = saved_model or model
-    if not isinstance(compiled_model, str) or not compiled_model.strip():
+    compiled_model = model if model is not None else saved_model
+    if compiled_model is not None and (not isinstance(compiled_model, str) or not compiled_model.strip()):
         compiler.error("model", "must be a non-empty string.")
 
     compiled_messages = _message_list(saved_messages) + _message_list(messages)
@@ -1370,7 +1371,7 @@ def compile_definition(
     return CompiledAIDefinition(
         output=sanitized_output,
         root_schema=root_schema,
-        model=compiled_model,
+        model=compiled_model.strip() if compiled_model is not None else None,
         messages=compiled_messages,
         reasoning=saved_reasoning,
         field_examples=tuple(field_examples),

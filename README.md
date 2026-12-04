@@ -1,7 +1,8 @@
 # Wrangles
 
 Full documentation available at [wrangles.io](https://wrangles.io/python).
-For provider selection and configuration, see the [External API Registry and External API Catalog guide](docs/api_configuration.md).
+
+The **External API Registry** contains the provider choices and defaults. The **External API Catalog** shows the choices available to each caller. Both files live in the top-level `external_api_config/` directory. [Registry YAML](external_api_config/external_api_registry.yml) · [Catalog JSON](external_api_config/external_api_catalog.json) · [Regeneration instructions](docs/api_configuration.md#file-locations)
 
 ## Local AI agents and Skills (optional)
 
@@ -99,31 +100,13 @@ and maintain local Skill loading in [skills.py](wrangles/ai/agents/skills.py).
 
 ## Python support
 
-The package retains its Python 3.11 minimum and existing 3.11–3.14 support
-metadata. Retiring Python 3.11 from CI changes test coverage only; package
-compatibility for Python 3.11 and 3.12 is retained.
-Pull requests targeting `main` and pushes to `main` run tests and
-package-install checks on Python 3.13, 3.14, and 3.15 on Ubuntu and Windows.
-Tagged releases use those three versions on Ubuntu and macOS for tests, plus
-package-install checks on Ubuntu. The smaller CI matrix and local-test
-configuration guard use Python 3.13.
-
-Python 3.15 compatibility validation is tracked in [#1314](https://github.com/wrangleworks/WranglesPY/issues/1314).
-The current pandas `<3` requirement and NumExpr have no CPython 3.15 wheels;
-pip builds those dependencies on the installing user's machine. This project
-does not currently publish prebuilt dependency wheels for that combination.
-[CI built pandas 2.3.3 and NumExpr successfully on Linux and Windows, but the
-Linux 3.15 tests then segfaulted inside pandas' timedelta conversion](https://github.com/wrangleworks/WranglesPY/actions/runs/46936022490).
-Building successfully does not establish runtime compatibility. Python 3.15
-validation is blocked by this crash and is not included in the package's
-supported-version classifiers.
-
-The Windows lxml workaround below remains specific to Python 3.14; lxml
-publishes a standard CPython 3.15 Windows wheel on PyPI.
-
-The CI test image uses Python 3.13. XL recipe backend builds and tests in
-`wrangleworks/Lambda-Recipes` also configure Python 3.13; changing this test
-matrix does not upgrade the deployed XL runtime.
+Wrangles supports Python 3.11, 3.12, 3.13, and 3.14. The package minimum
+remains Python 3.11; retiring 3.11 from CI does not end package compatibility
+for Python 3.11 or 3.12. Pull requests targeting `main` and pushes to `main`
+run tests and package-install checks on Python 3.13 and 3.14 on Ubuntu and
+Windows. The smaller CI matrix and local-test configuration guard use Python
+3.13. Tagged releases run tests on Python 3.13 and 3.14 on Ubuntu and macOS,
+plus package-install checks on Ubuntu.
 
 Recipe workers use threads by default. See [Recipe multiprocessing and worker counts](docs/recipe_multiprocessing.md)
 for when to use processes, how to set the worker count, and how to run custom functions in workers.
