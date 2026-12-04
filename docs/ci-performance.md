@@ -9,8 +9,8 @@ All other test selections are unchanged.
 - `build` keeps the existing PR check name and runs after `config`, alongside
   the test matrices. It builds and loads the CI test image locally, runs the
   existing smoke checks, and has no registry write permission.
-- Pushes use `build-push` after pytest, package-install smoke tests, and schema
-  validation. `test-container` validates that immutable image, and
+- Pushes use `build-push` after pytest, package-install smoke tests, the
+  External API Catalog check, and schema validation. `test-container` validates that immutable image, and
   `promote-image` promotes its digest only after validation succeeds.
 - The pytest matrix and local-config guard use pinned uv with its download cache.
   Every install targets the interpreter returned by setup-python. Requirements,
@@ -54,7 +54,8 @@ only for PRs targeting main, on combinations other than Ubuntu 3.13. PRs
 targeting dev retain all tests on their existing Ubuntu 3.11 job, so they do not
 lose live AI coverage. Push jobs and container tests have no AI filter. Ordinary local pytest runs are also unchanged.
 
-The following real provider/schema-service cases run once per PR. On the other
+The following 24 real provider/schema-service methods run once per PR.
+Each runs once instead of six times, removing 120 repeated PR executions. On the other
 five PR combinations, their coverage is deferred until a push to main (or dev,
 with that branch's existing matrix). Ubuntu 3.13 still runs all of them in PRs:
 
@@ -63,22 +64,18 @@ with that branch's existing matrix). Ubuntu 3.13 still runs all of them in PRs:
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_enum`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_formatted_as_a_list`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_invalid_apikey`
-- `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_invalid_model_fails_recipe`
-- `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_legacy_chat_completions_endpoint`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_list_keys_only`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_messages`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_multiple_input`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_multiple_output`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_only_description`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_output_key_only`
-- `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_pre_gpt5_reasoning_rejected_and_verbosity_ignored`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_reasoning_and_verbosity`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_reasoning_low_vs_high_complex_data`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_string_examples`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_verbosity_low_vs_high_complex_data`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_where`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_model_id`
-- `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_model_id_additional_properties`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_model_id_array_of_objects`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_model_id_named_output_multi_column`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_model_id_named_output_single_column`
@@ -89,6 +86,7 @@ with that branch's existing matrix). Ubuntu 3.13 still runs all of them in PRs:
 
 The following TestExtractAI cases stay on every PR combination:
 
+- `test_ai_unavailable_selection_fails_recipe` (three offline parameter cases)
 - `test_ai_bad_schema`
 - `test_ai_empty`
 - `test_ai_output_format_concatenate_with_char`
@@ -103,3 +101,18 @@ web-search/source-column cases and other unmarked AI unit/adapter tests also
 remain in the full PR matrix. No assertions, input examples, retries, or provider
 models are changed. This is a bounded first set, not a blanket exclusion of all
 AI-related tests or all tests in test_extract.py.
+
+## Integration with current main
+
+The four provider tests removed by #1311 remain deleted. Their replacement,
+`test_ai_unavailable_selection_fails_recipe`, stays unmarked and runs all three
+parameter cases in every PR combination using an unused API key. The extracted
+test module matches main exactly after removing the added `live_ai` decorators;
+no test bodies or assertions are restored or changed. The deferred inventory is
+22 extract methods plus two generate methods. Historical measurements from the
+28-method selection do not establish timings for this updated selection.
+
+The PR image job still depends only on `config`, has no package-write
+permission, and never pushes. The push image job requires the catalog check
+before publishing, and container validation and digest promotion depend on that
+gated push job. Push publication/promotion still needs post-merge validation.

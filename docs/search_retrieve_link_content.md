@@ -109,8 +109,7 @@ needed. For example:
     seed: 42
 ```
 
-`thinking_level` accepts `minimal`, `low`, `medium`, or `high`; support depends
-on the selected model. Additional options such as `max_output_tokens`, `top_p`,
+`gemini-3.5-flash` defaults to `minimal`. Explicit Gemini 4 Carbon, Neon and Hydrogen selections default to `low` and also support `medium` and `high`. Neon and Hydrogen additionally support `xhigh`. [Google thinking levels](https://aistudio.google.com/docs/thinking) Additional options such as `max_output_tokens`, `top_p`,
 and `temperature` are passed as top-level Gemini `GenerateContentConfig`
 settings. Explicit options override configured generation defaults. The
 installed Google SDK validates these options; their availability depends on

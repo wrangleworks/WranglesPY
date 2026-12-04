@@ -1394,7 +1394,7 @@ class TestCreateEmbeddings:
                 wrangles.openai.embeddings(
                     ["test"],
                     api_key="fake-key",
-                    model="missing-embedding-model",
+                    model="text-embedding-3-small",
                     retries=2,
                 )
 
@@ -1419,7 +1419,7 @@ class TestCreateEmbeddings:
                 wrangles.openai.embeddings(
                     ["test"],
                     api_key="fake-key",
-                    model="missing-jina-model",
+                    model="jina-embeddings-v3",
                     provider="jina",
                     retries=2,
                 )

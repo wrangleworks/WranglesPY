@@ -844,7 +844,7 @@ def huggingface(
     if type(retries) is not int or retries < 0:
         raise ValueError("huggingface retries must be a non-negative integer.")
     endpoint = policy["endpoints"]["hf_inference"].rstrip("/") + "/" + model
-    _ai_config.warn_if_deprecated(model, provider="huggingface")
+    _ai_config.warn_if_deprecated(model, provider="huggingface", api=policy["protocol"])
     if not output: output = input
     if not isinstance(output, list): output = [output]
     if not isinstance(input, list): input = [input]

@@ -193,7 +193,7 @@ def main():
         "JSON_OUTPUT_FILE": str(output_stem.with_suffix(".json")),
         "EXTRACT_ENABLED": EXTRACT_ENABLED,
         "EXTRACT_MODEL": (
-            EXTRACT_MODEL or wrangles.ai_config.resolve("extract.ai", role="test")["model"]
+            EXTRACT_MODEL or wrangles.ai_config.resolve("extract.ai")["model"]
         ) if EXTRACT_ENABLED else EXTRACT_MODEL,
         "EXTRACT_REASONING": EXTRACT_REASONING,
         "EXTRACT_THREADS": EXTRACT_THREADS,

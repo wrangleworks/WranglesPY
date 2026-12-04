@@ -1,6 +1,7 @@
 """Offline Draft 2020-12 parameter validation and public schema projection."""
 
 from copy import deepcopy
+import re
 
 from jsonschema import Draft202012Validator, validators
 from jsonschema.exceptions import SchemaError, ValidationError
@@ -32,6 +33,119 @@ def _reference(schema, ref):
     except (KeyError, IndexError, TypeError, ValueError):
         raise ValueError("Unresolved local API parameter schema reference.") from None
     return node
+
+
+MODEL_PARAMETERS = {"reasoning": "reasoning.effort", "verbosity": "text.verbosity", "task": "task"}
+EMBEDDING_FIELDS = {
+    "openai": ("dimensions", "user"),
+    "jina": ("task", "dimensions", "normalized", "truncate", "late_chunking"),
+}
+JINA_TASKS = {"retrieval.query", "retrieval.passage", "text-matching", "classification", "separation"}
+
+
+def embedding_parameters(provider, model, settings, parameters, supported):
+    """Build the provider options shared by schema validation and every request batch."""
+    options = dict(parameters)
+    options.update({key: settings[key] for key in EMBEDDING_FIELDS[provider] if key in settings})
+    if provider == "jina":
+        options.pop("encoding_format", None)
+        if "task" in options:
+            tasks = supported.get("task", sorted(JINA_TASKS))
+            if options["task"] not in tasks:
+                raise ValueError(f"task must be one of {tasks} for model '{model}'. Got '{options['task']}'")
+    else:
+        options.pop("task", None)
+        if options.setdefault("encoding_format", "base64") not in ("base64", "float"):
+            raise ValueError("OpenAI embeddings encoding_format must be 'base64' or 'float'.")
+    return options
+
+
+def _property_schema(schema, name):
+    """Additional properties apply only when neither a name nor a pattern matches."""
+    if isinstance(schema, bool):
+        return schema
+    properties = schema.get("properties", {})
+    matching_rules = [
+        rule for pattern, rule in schema.get("patternProperties", {}).items() if re.search(pattern, name)
+    ]
+    if not matching_rules:
+        return properties.get(name, schema.get("additionalProperties", True))
+    if name in properties:
+        matching_rules.insert(0, properties[name])
+    return {"allOf": matching_rules}
+
+
+def _enum_candidates(node, root, seen):
+    """Find a finite domain. The JSON Schema validator intersects its constraints."""
+    if node is False:
+        return []
+    if node is True:
+        return None
+    if "enum" in node:
+        return node["enum"]
+    if "const" in node:
+        return [node["const"]]
+    if "$ref" in node and node["$ref"] not in seen:
+        ref = node["$ref"]
+        values = _enum_candidates(_reference(root, ref), root, seen | {ref})
+        if values is not None:
+            return values
+    for clause in node.get("allOf", []):
+        values = _enum_candidates(clause, root, seen)
+        if values is not None:
+            return values
+    for keyword in ("anyOf", "oneOf"):
+        if keyword in node:
+            branches = [_enum_candidates(clause, root, seen) for clause in node[keyword]]
+            if all(values is not None for values in branches):
+                return [value for values in branches for value in values]
+    return None
+
+
+def model_enums(entry):
+    """Provide the declared model choices used by the inference and embedding adapters."""
+    values = dict(entry.get("supported_values", {}))
+    schema = entry.get("parameter_schema", {})
+    clauses = list(_clauses(schema))
+    for parameter, path in MODEL_PARAMETERS.items():
+        if path in values:
+            raise ValueError(f"Declare {parameter} in the model parameter_schema.")
+        constraints = [_property_schema(clause, parameter) for clause in clauses]
+        node = constraints[0] if len(constraints) == 1 else {"allOf": constraints}
+        candidates = _enum_candidates(node, schema, set())
+        if candidates is not None:
+            if any(not isinstance(item, str) or not item.strip() for item in candidates):
+                raise ValueError(f"Model parameter {parameter} must declare non-empty string choices.")
+            validator = Draft202012Validator(schema, registry=Registry()).evolve(schema=node)
+            values[path] = [item for item in dict.fromkeys(candidates) if validator.is_valid(item)]
+    return values
+
+
+def has_verbosity_policy(model, schema):
+    """Identify models with a verbosity rule or a GPT-5 fallback. Each value still needs validation."""
+    if (model or "").strip().lower().startswith("gpt-5"):
+        return True
+    return any(
+        (isinstance(clause, dict) and "verbosity" in clause.get("properties", {}))
+        or _property_schema(clause, "verbosity") is not True
+        for clause in _clauses(schema)
+    )
+
+
+def extraction_model_schema(schema, *, responses=False):
+    """Keep API-owned fields available to cross-field constraints on model tuning."""
+    if isinstance(schema, bool):
+        return schema
+    result = dict(schema)
+    if "reasoning" in schema.get("properties", {}) or "additionalProperties" in schema:
+        properties = {**schema.get("properties", {}), "reasoning": True}
+        if responses and "additionalProperties" in schema:
+            # Closed model-tuning schemas inherit API storage policy unless they declare their own.
+            properties.setdefault("store", True)
+        result["properties"] = properties
+    if "allOf" in schema:
+        result["allOf"] = [extraction_model_schema(part, responses=responses) for part in schema["allOf"]]
+    return result
 
 
 def check_schema(schema):
@@ -87,9 +201,20 @@ _DefaultsValidator = validators.extend(Draft202012Validator, {
 })
 
 
+def parameter_validator(schema, *, partial=False):
+    return (_DefaultsValidator if partial else Draft202012Validator)(schema, registry=Registry())
+
+
+def allows_parameter_default(schema, values, *, partial):
+    """Evaluate the tuning rule even when a Catalog choice still needs request inputs."""
+    errors = parameter_validator(schema).iter_errors(values)
+    # Keep conditional, enum and prohibition checks. Only a missing input may
+    # be supplied later, and the complete invocation must satisfy every rule.
+    return all(partial and error.validator in {"required", "dependentRequired", "minProperties"} for error in errors)
+
+
 def validate_parameters(schema, values, *, partial=False):
-    validator = (_DefaultsValidator if partial else Draft202012Validator)(schema, registry=Registry())
-    for error in validator.iter_errors(values):
+    for error in parameter_validator(schema, partial=partial).iter_errors(values):
         path = ".".join(str(part) for part in error.absolute_path) or "parameters"
         raise ValueError(f"Invalid API parameters at {path} ({error.validator}).")
 
@@ -158,7 +283,7 @@ def public_schema(layers, public_names, public_defs):
             if schema is False or set(schema) - {"type", "properties", "required", "additionalProperties"} - _ANNOTATIONS:
                 parts = []
                 break
-            value = schema.get("properties", {}).get(name, schema.get("additionalProperties", True))
+            value = _property_schema(schema, name)
             part = _public_property(value, root, public_defs, set())
             if part is None:
                 parts = []
@@ -167,7 +292,12 @@ def public_schema(layers, public_names, public_defs):
                 parts.append(part)
             if name in schema.get("required", []):
                 required.add(name)
-        if parts:
+        if len(parts) > 1 and all(
+            isinstance(part, dict) and set(part) == {"type", "enum"} and part["type"] == "string" for part in parts
+        ):
+            values = [v for v in parts[0]["enum"] if all(v in part["enum"] for part in parts[1:])]
+            properties[name] = {"type": "string", "enum": values} if values else False
+        elif parts:
             properties[name] = parts[0] if len(parts) == 1 else {"allOf": parts}
     result = {"type": "object", "properties": properties, "additionalProperties": False}
     if required.intersection(properties):

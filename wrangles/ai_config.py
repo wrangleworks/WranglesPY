@@ -11,7 +11,7 @@ from pathlib import Path as _Path
 import yaml as _yaml
 
 
-_PACKAGED_CONFIG = _Path(__file__).with_name("ai_defaults.yml")
+_PACKAGED_CONFIG = _Path(__file__).resolve().parents[1] / "external_api_config" / "external_api_registry.yml"
 _CONFIG_ENV = "WRANGLES_AI_CONFIG"
 _STATUSES = {"active", "deprecated", "retired"}
 
@@ -24,6 +24,15 @@ def _merge(base: dict, override: dict) -> dict:
         else:
             result[key] = _copy.deepcopy(value)
     return result
+
+
+def _copy_registry(value):
+    """Expand YAML anchors in the editable copy so changing one entry is local."""
+    if isinstance(value, dict):
+        return {key: _copy_registry(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_registry(item) for item in value]
+    return value
 
 
 def _object(value, location: str) -> dict:
@@ -103,6 +112,8 @@ def _model_entry(config: dict, provider: str, model: str) -> dict:
         # ExAPI Registry lookup only; preserve the caller's model in the request.
         name = name.removeprefix("models/")
         models = {key.removeprefix("models/"): value for key, value in models.items()}
+    if name not in models:
+        return {}
     base = _re.sub(r"-\d{4}-\d{2}-\d{2}$", "", name)
     return _merge(models.get(base, {}), models.get(name, {}))
 
@@ -110,6 +121,15 @@ def _model_entry(config: dict, provider: str, model: str) -> dict:
 def _model_policy(config: dict, provider: str, model: str, protocol: str = None) -> dict:
     entry = _model_entry(config, provider, model)
     return _merge(entry.get("defaults", {}), entry.get("protocol_defaults", {}).get(protocol, {}))
+
+
+def _require_api(apis, provider, api):
+    if api not in apis:
+        raise ValueError(f"Unknown API {provider}/{api} in the ExAPI Registry.")
+    if apis[api]["status"] == "retired":
+        replacement = apis[api].get("replacement")
+        hint = f" Use {provider}/{replacement}." if replacement else ""
+        raise ValueError(f"API {provider}/{api} is retired.{hint}")
 
 
 def _resolve_model_operation(config: dict, operation: str, model=None, provider=None, protocol=None, role=None) -> dict:
@@ -128,14 +148,14 @@ def _resolve_model_operation(config: dict, operation: str, model=None, provider=
             raise ValueError(f"AI operation {operation!r} requires an explicit model.")
         wanted = role if role is not None else operation
         _string(wanted, "role")
-        if wanted in {"global", "test"} and operation not in {"extract.ai", "generate.ai"}:
+        if wanted in {"global", "test"} and operation != "generate.ai":
             raise ValueError(f"Role {wanted!r} cannot select a model for {operation!r}.")
         models = _provider_models(config, provider)
         matches = [name for name, entry in models.items()
                    if wanted in entry.get("default_for", [])]
         # A global language-model default must never replace an embedding or
         # provider-specific retrieval model.
-        if not matches and role is None and operation in {"extract.ai", "generate.ai"}:
+        if not matches and role is None and operation == "generate.ai":
             matches = [name for name, entry in models.items()
                        if "global" in entry.get("default_for", [])]
         if not matches:
@@ -145,6 +165,12 @@ def _resolve_model_operation(config: dict, operation: str, model=None, provider=
         model = matches[0]
     model = _string(model, "model").strip()
     entry = _model_entry(config, provider, model)
+    if not entry:
+        raise ValueError(f"Unknown model {model!r} for provider {provider!r} in the ExAPI Registry.")
+    if entry["status"] == "retired":
+        replacement = entry.get("replacement")
+        hint = f" Use {replacement}." if replacement else ""
+        raise ValueError(f"Model {provider}/{model} is retired.{hint}")
     route = entry.get("routed_via", {})
     transport = route.get("provider", provider)
     apis = config["providers"][transport].get("apis", {})
@@ -153,6 +179,9 @@ def _resolve_model_operation(config: dict, operation: str, model=None, provider=
         if provider != operation_policy["provider"] and protocol not in apis and len(apis) == 1:
             protocol = next(iter(apis))
     _string(protocol, "protocol")
+    _require_api(apis, transport, protocol)
+    if (route and protocol != route["api"]) or ("apis" in entry and protocol not in entry["apis"]):
+        raise ValueError(f"Model {model!r} is incompatible with {transport}/{protocol}.")
     defaults = _merge(entry.get("defaults", {}), entry.get("protocol_defaults", {}).get(protocol, {}))
     policy = _merge(defaults, operation_policy.get("defaults", {}))
     policy.update(model=route.get("request_model", model), provider=transport, protocol=protocol,
@@ -161,6 +190,7 @@ def _resolve_model_operation(config: dict, operation: str, model=None, provider=
 
 
 def _validate_model_policies(config: dict) -> None:
+    from .api_config.parameters import model_enums
     providers = _object(config.get("providers"), "providers")
     operations = _object(config.get("operations"), "operations")
     for provider, policy in providers.items():
@@ -192,16 +222,19 @@ def _validate_model_policies(config: dict) -> None:
             if not isinstance(roles, list) or any(not isinstance(role, str) or not role.strip() for role in roles):
                 raise ValueError(f"{location}.default_for must be a list of non-empty roles.")
             if roles and entry["status"] == "retired":
-                raise ValueError(f"{location}: retired models cannot hold default roles.")
+                raise ValueError(f"{location}: {entry['status']} models cannot hold default roles.")
             for role in roles:
                 if role not in {"global", "test"} and role not in operations:
                     raise ValueError(f"{location}: unknown default role {role!r}.")
+                if "actions" in operations.get(role, {}):
+                    raise ValueError(f"{location}: {role} selects its default model through the caller default_selection.")
                 if role in assigned_roles:
                     raise ValueError(f"Duplicate default role {role!r}: {assigned_roles[role]} and {location}.")
                 assigned_roles[role] = location
             defaults = _object(entry.get("defaults", {}), f"{location}.defaults")
             _validate_settings(defaults, f"{location}.defaults")
-            supported = _object(entry.get("supported_values", {}), f"{location}.supported_values")
+            _object(entry.get("supported_values", {}), f"{location}.supported_values")
+            supported = model_enums(entry)
             for path, values in supported.items():
                 if (any(not key for key in path.split(".")) or not isinstance(values, list)
                         or any(type(value) not in {str, int, float} for value in values)):
@@ -219,7 +252,7 @@ def _validate_model_policies(config: dict) -> None:
         for model in policy.get("models", {}):
             entry = _model_entry(config, provider, model)
             defaults = entry.get("defaults", {})
-            supported = entry.get("supported_values", {})
+            supported = model_enums(entry)
             location = f"providers.{provider}.models.{model}"
             _validate_defaults(defaults, supported, location + ".defaults")
             for protocol, overrides in entry.get("protocol_defaults", {}).items():
@@ -236,13 +269,19 @@ def _validate_model_policies(config: dict) -> None:
         _validate_settings(policy.get("defaults", {}), location + ".defaults")
         if provider not in providers:
             raise ValueError(f"{location}.provider references an unconfigured provider {provider!r}.")
+        apis = providers[provider].get("apis", {})
+        if apis.get(policy["protocol"], {}).get("status") == "retired":
+            # A retired interface disables this operation without invalidating other callers.
+            continue
         # Generic task adapters can require a caller-supplied model because a
         # single default cannot serve their different tasks. Validate any
         # cataloged models without inventing a default selection for them.
         models = providers[provider].get("models", {}) if policy.get("requires_model", False) else [None]
         for model in models:
+            if model is not None and models[model]["status"] == "retired":
+                continue
             resolved = _resolve_model_operation(config, operation, model=model)
-            supported = _model_entry(config, resolved["provider"], resolved["model"]).get("supported_values", {})
+            supported = model_enums(_model_entry(config, resolved["provider"], resolved["model"]))
             _validate_defaults(resolved, supported, location + ".defaults")
 
 
@@ -280,19 +319,17 @@ def _config():
 
 def load() -> dict:
     """Return a defensive copy of the active ExAPI Registry."""
-    return _copy.deepcopy(_config())
+    return _copy_registry(_config())
 
 
 def resolve(operation: str, model: str = None, provider: str = None,
             protocol: str = None, role: str = None, *, overrides=None) -> dict:
     """Resolve one operation without changing explicit per-call selections.
 
-    Explicit model wins over the requested role, then the operation's default
-    role, then (for extraction/generation only) the global role. A role such as
-    'test' is opt-in. Defaults merge model -> protocol -> operation; callers
-    apply explicit request options last. Unlisted explicit models are accepted.
+    Action-based operations select the caller's provider, API and model.
+    Operations using model roles resolve explicit models first, then the role.
     """
-    if operation in {"ai.answers", "ai.decisions"}:
+    if operation in {"ai.answers", "ai.decisions", "extract.ai", "embeddings"}:
         if role is not None:
             raise ValueError(f"Role {role!r} cannot select a model for {operation!r}.")
         from . import api_config
@@ -315,17 +352,37 @@ def model_defaults(model: str, provider: str = "openai", protocol: str = None) -
 
 def model_supported_values(model: str, provider: str = "openai") -> dict:
     """Return declared enums for a model, including dated snapshots."""
-    return _model_entry(_config(), provider, model).get("supported_values", {})
+    from .api_config.parameters import model_enums
+    return model_enums(_model_entry(_config(), provider, model))
 
 
-def warn_if_deprecated(model: str, provider: str = "openai") -> None:
-    """Warn at the caller boundary when the ExAPI Registry marks a model deprecated."""
+def model_supports_verbosity(model: str, verbosity: str) -> bool:
+    """Check one Responses verbosity value against the model's Registry schema."""
+    from .api_config.parameters import has_verbosity_policy, parameter_validator
+    schema = _model_entry(_config(), "openai", model or "").get("parameter_schema", {})
+    return has_verbosity_policy(model, schema) and parameter_validator(schema, partial=True).is_valid(
+        {"verbosity": verbosity}
+    )
+
+
+def warn_if_deprecated(model: str, provider: str = "openai", *, api: str = None) -> None:
+    """Report lifecycle once at the call boundary, before batching or retries."""
+    config = _config()
     provider = provider.strip().lower()
-    if _model_entry(_config(), provider, model).get("status") == "deprecated":
-        _logging.warning(
-            "AI model has deprecated status in the ExAPI Registry; continuing execution :: provider :: %s, model :: %s",
-            provider, model,
-        )
+    entry = _model_entry(config, provider, model) if model else {}
+    route = config["providers"][provider].get("apis", {}).get(api, {})
+    _warn_deprecated(provider, api, model, route, entry)
+
+
+def _warn_deprecated(provider, api, model, api_entry, model_entry, saved_replacement=None):
+    notices = []
+    for name, entry in ((f"API {provider}/{api}", api_entry), (f"model {provider}/{model}", model_entry)):
+        if entry.get("status") == "deprecated":
+            replacement = saved_replacement if entry is model_entry and saved_replacement else entry.get("replacement")
+            hint = f" Use {replacement} for edits." if replacement else ""
+            notices.append(f"{name} has deprecated status in the ExAPI Registry.{hint}")
+    if notices:
+        _logging.warning("%s Continuing execution.", " ".join(notices))
 
 
 def model_capabilities(model: str) -> dict:
