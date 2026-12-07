@@ -1817,6 +1817,7 @@ class TestTrainLookup:
                 wrangles.recipe.run(recipe, dataframe=df)
     
             
+@pytest.mark.live_model
 def test_lookup_name_creates_working_model(caplog):
     """
     A model trained via 'name' must work immediately for inference. Bug #972:
@@ -2006,6 +2007,7 @@ def test_standardize_error():
             })
         )
 
+@pytest.mark.live_model
 def test_standardize_name_creates_working_model(caplog):
     """
     A model trained via 'name' must work immediately for inference. Bug #972:

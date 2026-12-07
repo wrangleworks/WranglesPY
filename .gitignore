@@ -123,6 +123,7 @@ ENV/
 env.bak/
 venv.bak/
 docs/*
+!docs/live-model-ci.md
 !docs/ai_configuration.md
 !docs/spreadsheet_recipes.md
 !docs/recipe_multiprocessing.md
