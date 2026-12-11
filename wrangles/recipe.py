@@ -9,7 +9,9 @@ import types as _types
 import typing as _typing
 import os as _os
 import inspect as _inspect
-import importlib as _importlib
+import hashlib as _hashlib
+import importlib.util as _importlib_util
+import sys as _sys
 import re as _re
 import warnings as _warnings
 import concurrent.futures as _futures
@@ -64,7 +66,7 @@ _warnings.simplefilter(action='ignore', category=_pandas.errors.PerformanceWarni
 def _load_recipe(
     recipe: str,
     variables: dict = None,
-    functions: _Union[_types.FunctionType, list, dict, str] = []
+    functions: _Union[_types.FunctionType, list, dict, str, _os.PathLike] = []
 ) -> dict:
     """
     Load yaml recipe file + replace any placeholder variables
@@ -163,8 +165,8 @@ def _load_recipe(
         _is_external_source = True
         model_functions = model_contents.get('functions', {})
         if model_functions:
-            spec = _importlib.util.spec_from_loader('custom_functions', loader=None)
-            module = _importlib.util.module_from_spec(spec)
+            spec = _importlib_util.spec_from_loader('custom_functions', loader=None)
+            module = _importlib_util.module_from_spec(spec)
             exec(model_functions, module.__dict__)
 
             model_functions = [
@@ -202,10 +204,42 @@ def _load_recipe(
     # If user has passed in a single function, convert to a list
     if callable(functions): functions = [functions]
 
+    if isinstance(functions, _os.PathLike):
+        functions = str(functions)
+
     # If the user has specified a file of custom function, import those
     if isinstance(functions, str):
-        custom_module = _types.ModuleType('custom_module')
-        exec(open(functions, "r").read(), custom_module.__dict__)
+        functions_path = _os.path.abspath(functions)
+        module_name = "_wrangles_custom_" + _hashlib.sha256(
+            _os.fsencode(functions_path)
+        ).hexdigest()
+        spec = _importlib_util.spec_from_file_location(module_name, functions_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(
+                f'Error reading custom functions file: "{functions}".'
+            )
+
+        custom_module = _importlib_util.module_from_spec(spec)
+        previous_module = _sys.modules.get(module_name)
+        _sys.modules[module_name] = custom_module
+        try:
+            spec.loader.exec_module(custom_module)
+        except FileNotFoundError as exc:
+            if previous_module is None:
+                _sys.modules.pop(module_name, None)
+            else:
+                _sys.modules[module_name] = previous_module
+            if exc.filename and _os.path.abspath(exc.filename) == functions_path:
+                raise RuntimeError(
+                    f'Custom functions file not found: "{functions}".'
+                ) from None
+            raise
+        except Exception:
+            if previous_module is None:
+                _sys.modules.pop(module_name, None)
+            else:
+                _sys.modules[module_name] = previous_module
+            raise
         functions = [
             getattr(custom_module, method)
             for method in dir(custom_module)
@@ -1324,7 +1358,7 @@ def run(
     recipe: str,
     variables: dict = None,
     dataframe: _pandas.DataFrame = None,
-    functions: _Union[_types.FunctionType, list, dict] = [],
+    functions: _Union[_types.FunctionType, list, dict, str, _os.PathLike] = [],
     timeout: float = None
 ) -> _pandas.DataFrame:
     """

@@ -1,6 +1,8 @@
 """
 Test custom functions that are passed to recipes
 """
+import traceback
+
 import wrangles
 from wrangles.connectors import memory
 import pandas as pd
@@ -1367,6 +1369,71 @@ def test_from_file():
         functions="tests/fixtures/custom_functions.py"
     )
     assert df['header2'][0] == "VALUE1"
+
+
+@pytest.mark.parametrize("use_path_object", [False, True], ids=["str", "path"])
+def test_from_file_uses_importlib(tmp_path, use_path_object):
+    """
+    Test file metadata, UTF-8 decoding, dataclasses and traceback filenames
+    """
+    payload_path = tmp_path / "payload.txt"
+    payload_path.write_text("Málaga", encoding="utf-8")
+    functions_path = tmp_path / "custom_functions.py"
+    functions_path.write_text(
+        """from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+
+@dataclass
+class Payload:
+    value: str
+
+
+PAYLOAD = Payload(Path(__file__).with_name("payload.txt").read_text(encoding="utf-8"))
+UNICODE_SUFFIX = " · — ±"
+
+
+def read_payload():
+    return pd.DataFrame({"payload": [PAYLOAD.value + UNICODE_SUFFIX]})
+
+
+def raise_error():
+    raise ValueError("custom failure")
+""",
+        encoding="utf-8"
+    )
+    functions = functions_path if use_path_object else str(functions_path)
+
+    df = wrangles.recipe.run(
+        """
+        read:
+          - custom.read_payload: {}
+        """,
+        functions=functions
+    )
+
+    assert df["payload"][0] == "Málaga · — ±"
+
+    with pytest.raises(ValueError, match="custom failure") as info:
+        wrangles.recipe.run(
+            """
+            read:
+              - custom.raise_error: {}
+            """,
+            functions=functions
+        )
+
+    traceback_paths = [
+        frame.filename
+        for frame in traceback.extract_tb(info.value.__traceback__)
+    ]
+    assert str(functions_path) in traceback_paths
+    assert "<string>" not in traceback_paths
+
 
 class TestVariableFunctions:
     """
