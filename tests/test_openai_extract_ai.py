@@ -668,7 +668,7 @@ def test_field_examples_are_stable_system_content_for_legacy_protocol(monkeypatc
 
 
 @pytest.mark.usefixtures("legacy_extraction_adapter")
-def test_extract_ai_sends_default_reasoning_for_non_reasoning_models(monkeypatch):
+def test_extract_ai_omits_reasoning_for_non_reasoning_models(monkeypatch):
     calls = []
     body = {
         "output": [
@@ -705,7 +705,7 @@ def test_extract_ai_sends_default_reasoning_for_non_reasoning_models(monkeypatch
 
     payload = calls[0]["json"]
     assert result == {"fruits": ["bananas", "lemons"]}
-    assert payload["reasoning"] == {"effort": "none"}
+    assert "reasoning" not in payload
     assert "verbosity" not in payload["text"]
 
 
@@ -913,7 +913,7 @@ def test_extract_chat_tuning_uses_saved_model_and_caller_precedence(
     {"reasoning_effort": "none", "verbosity": "low"},
 ])
 @pytest.mark.usefixtures("legacy_extraction_adapter")
-def test_extract_chat_sends_reasoning_and_omits_unsupported_verbosity(monkeypatch, caplog, explicit):
+def test_extract_chat_omits_unsupported_reasoning_and_verbosity(monkeypatch, caplog, explicit):
     calls = []
     monkeypatch.setattr(
         extract._openai._requests, "post",
@@ -925,7 +925,7 @@ def test_extract_chat_sends_reasoning_and_omits_unsupported_verbosity(monkeypatc
             output={"length": {"type": "string"}}, protocol="chat_completions",
             threads=1, cache=False, **explicit,
         ) == {"length": "25mm"}
-    assert calls[0]["json"]["reasoning_effort"] == "none"
+    assert "reasoning_effort" not in calls[0]["json"]
     assert "verbosity" not in calls[0]["json"]
     assert "Ignoring reasoning effort" not in caplog.text
     assert "Ignoring 'verbosity' parameter" in caplog.text
@@ -2440,7 +2440,7 @@ def test_legacy_chat_completions_uses_same_result_cache(monkeypatch):
 
 
 @pytest.mark.parametrize("model", [
-    "gpt-6-luna", "gpt-6-sol", "gpt-6-luna-2026-09-25", "future-model", "gpt-4o-mini",
+    "gpt-6-luna", "gpt-6-sol", "gpt-6-luna-2026-09-25", "future-model",
 ])
 @pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
 @pytest.mark.parametrize("via_recipe", [False, True])
@@ -2472,6 +2472,52 @@ def test_extract_reasoning_always_reaches_provider(monkeypatch, model, protocol,
         assert payload["reasoning"] == expected
     else:
         assert payload["reasoning_effort"] == expected["effort"]
+
+
+@pytest.mark.parametrize("protocol", ["responses", "chat_completions"])
+@pytest.mark.parametrize("via_recipe", [False, True])
+@pytest.mark.parametrize("saved_effort,explicit", [
+    (None, {}),
+    ("low", {}),
+    ("low", {"reasoning": {"effort": "none"}}),
+])
+@pytest.mark.usefixtures("legacy_extraction_adapter")
+def test_saved_non_reasoning_model_omits_reasoning(
+    monkeypatch, protocol, via_recipe, saved_effort, explicit,
+):
+    saved = {
+        "Settings": {"GPTModel": "gpt-4o-mini"},
+        "Columns": ["Find", "Type"],
+        "Data": [["length", "string"]],
+    }
+    if saved_effort is not None:
+        saved["Settings"]["ReasoningEffort"] = saved_effort
+    original = deepcopy(saved)
+    monkeypatch.setattr(extract._data, "model_content", lambda _: saved)
+    monkeypatch.setattr("wrangles.auth.get_applied_permission_group", lambda: None)
+    calls = []
+    monkeypatch.setattr(
+        extract._openai_responses._requests, "post",
+        lambda **kwargs: calls.append(kwargs) or _successful_extraction_response(protocol),
+    )
+    settings = {
+        "model_id": "legacy-extract-ai", "api_key": "key", "protocol": protocol,
+        "threads": 1, "cache": False, **explicit,
+    }
+    if via_recipe:
+        result = recipe.run(
+            {"wrangles": [{"extract.ai": {"input": "data", **settings}}]},
+            dataframe=pd.DataFrame({"data": ["wrench 25mm"]}),
+        )
+        assert result["length"].tolist() == ["25mm"]
+    else:
+        assert extract.ai("wrench 25mm", **settings) == {"length": "25mm"}
+    assert len(calls) == 1
+    payload = calls[0]["json"]
+    assert payload["model"] == "gpt-4o-mini"
+    assert "reasoning" not in payload
+    assert "reasoning_effort" not in payload
+    assert saved == original
 
 
 @pytest.mark.parametrize("reasoning", [None, "low", {"effort": "low"}])

@@ -338,6 +338,9 @@ def ai(
     strict = strict and not compiled.dynamic_paths
     # Reasoning and verbosity each use a protocol-specific wire format below.
     request_options = {k: v for k, v in resolved.parameters.items() if k not in ("reasoning", "verbosity")}
+    # An empty Registry domain explicitly forbids reasoning. An unspecified
+    # domain keeps the existing provider validation for newer/custom models.
+    accepts_reasoning = resolved.supported_values.get("reasoning.effort") != []
     output_generic_key = compiled.output_generic_key
     _key_to_original = compiled.key_to_original
     _needs_remap = compiled.needs_remap
@@ -401,7 +404,8 @@ def ai(
             },
             **request_options,
         }
-        payload["reasoning"] = policy["reasoning"]
+        if accepts_reasoning:
+            payload["reasoning"] = policy["reasoning"]
 
         payload["prompt_cache_key"] = _openai_responses.prompt_cache_key(
             "extract.ai",
@@ -486,7 +490,8 @@ def ai(
     
     # The ExAPI Registry and public arguments use Responses-style names. Translate
     # their effective values for the legacy endpoint instead of dropping them.
-    request_options["reasoning_effort"] = policy["reasoning"]["effort"]
+    if accepts_reasoning:
+        request_options["reasoning_effort"] = policy["reasoning"]["effort"]
     if "verbosity" in policy.get("text", {}):
         request_options["verbosity"] = policy["text"]["verbosity"]
 
@@ -708,14 +713,6 @@ def custom(
     }
 
     model_properties = _data.model(model_id)
-    model_content = _data.model_content(model_id)
-
-    model_labels = set()
-    for item in model_content['Data']:  
-        if len(item) >= 2: 
-            if ':' in item[1]: 
-                label = item[1].split(':')[0]  # Second column typically contains the label/type  
-                model_labels.add(label.strip())
     
     # If model_id format is correct but no mode_id exists
     if model_properties.get('message', None) == 'error':
@@ -732,6 +729,17 @@ def custom(
     purpose = model_properties['purpose']
     if purpose != 'extract':
         raise ValueError(f'Using {purpose} model_id {model_id} in an extract function.')
+
+    # Training data is only needed to add labels absent from the results.
+    # Authoring models need not expose legacy training content to run.
+    model_labels = set()
+    if use_labels and include_empty_labels:
+        model_content = _data.model_content(model_id)
+        for item in model_content['Data']:
+            if len(item) >= 2:
+                if ':' in item[1]:
+                    label = item[1].split(':')[0]
+                    model_labels.add(label.strip())
     
     results = _batching.batch_api_calls(url, params, json_data, batch_size)
 
