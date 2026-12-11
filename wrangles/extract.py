@@ -338,6 +338,9 @@ def ai(
     strict = strict and not compiled.dynamic_paths
     # Reasoning and verbosity each use a protocol-specific wire format below.
     request_options = {k: v for k, v in resolved.parameters.items() if k not in ("reasoning", "verbosity")}
+    # An empty Registry domain explicitly forbids reasoning. An unspecified
+    # domain keeps the existing provider validation for newer/custom models.
+    accepts_reasoning = resolved.supported_values.get("reasoning.effort") != []
     output_generic_key = compiled.output_generic_key
     _key_to_original = compiled.key_to_original
     _needs_remap = compiled.needs_remap
@@ -401,7 +404,8 @@ def ai(
             },
             **request_options,
         }
-        payload["reasoning"] = policy["reasoning"]
+        if accepts_reasoning:
+            payload["reasoning"] = policy["reasoning"]
 
         payload["prompt_cache_key"] = _openai_responses.prompt_cache_key(
             "extract.ai",
@@ -486,7 +490,8 @@ def ai(
     
     # The ExAPI Registry and public arguments use Responses-style names. Translate
     # their effective values for the legacy endpoint instead of dropping them.
-    request_options["reasoning_effort"] = policy["reasoning"]["effort"]
+    if accepts_reasoning:
+        request_options["reasoning_effort"] = policy["reasoning"]["effort"]
     if "verbosity" in policy.get("text", {}):
         request_options["verbosity"] = policy["text"]["verbosity"]
 
