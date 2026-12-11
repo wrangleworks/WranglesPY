@@ -9,9 +9,11 @@ import types as _types
 import typing as _typing
 import os as _os
 import inspect as _inspect
-import hashlib as _hashlib
+import importlib.machinery as _importlib_machinery
 import importlib.util as _importlib_util
 import sys as _sys
+import threading as _threading
+import uuid as _uuid
 import re as _re
 import warnings as _warnings
 import concurrent.futures as _futures
@@ -44,6 +46,40 @@ except ImportError:
     from yaml import SafeDumper as _YAMLDumper
 
 _logging.getLogger().setLevel(_logging.INFO)
+
+_CUSTOM_MODULE_USERS = {}
+_CUSTOM_MODULE_USERS_LOCK = _threading.Lock()
+
+
+def _retain_custom_modules(custom_modules):
+    with _CUSTOM_MODULE_USERS_LOCK:
+        for _, custom_module in custom_modules:
+            _CUSTOM_MODULE_USERS[custom_module] = (
+                _CUSTOM_MODULE_USERS.get(custom_module, 0) + 1
+            )
+
+
+def _release_custom_modules(custom_modules):
+    with _CUSTOM_MODULE_USERS_LOCK:
+        for module_name, custom_module in custom_modules:
+            users = _CUSTOM_MODULE_USERS.get(custom_module, 0) - 1
+            if users > 0:
+                _CUSTOM_MODULE_USERS[custom_module] = users
+            else:
+                _CUSTOM_MODULE_USERS.pop(custom_module, None)
+                if _sys.modules.get(module_name) is custom_module:
+                    _sys.modules.pop(module_name, None)
+
+
+class _FreshSourceFileLoader(_importlib_machinery.SourceFileLoader):
+    def get_code(self, fullname):
+        # Always compile the current source instead of reusing timestamp-based bytecode.
+        source_path = self.get_filename(fullname)
+        return self.source_to_code(
+            self.get_data(source_path),
+            source_path
+        )
+
 
 # Recipe source, logging attribution, and nesting state.
 # Context variables isolate simultaneous recipe.run() calls. Each run creates
@@ -210,36 +246,43 @@ def _load_recipe(
     # If the user has specified a file of custom function, import those
     if isinstance(functions, str):
         functions_path = _os.path.abspath(functions)
-        module_name = "_wrangles_custom_" + _hashlib.sha256(
-            _os.fsencode(functions_path)
-        ).hexdigest()
-        spec = _importlib_util.spec_from_file_location(module_name, functions_path)
+        module_name = f"_wrangles_custom_{_uuid.uuid4().hex}"
+        spec = _importlib_util.spec_from_file_location(
+            module_name,
+            functions_path,
+            loader=_FreshSourceFileLoader(module_name, functions_path)
+        )
         if spec is None or spec.loader is None:
             raise RuntimeError(
                 f'Error reading custom functions file: "{functions}".'
             )
 
         custom_module = _importlib_util.module_from_spec(spec)
-        previous_module = _sys.modules.get(module_name)
         _sys.modules[module_name] = custom_module
+        load_context = _RECIPE_RUN_CONTEXT.get()
+        custom_module_entry = (module_name, custom_module)
+        if load_context is not None:
+            load_context.setdefault('custom_modules', []).append(
+                custom_module_entry
+            )
+            _retain_custom_modules([custom_module_entry])
+        module_loaded = False
         try:
             spec.loader.exec_module(custom_module)
+            module_loaded = True
         except FileNotFoundError as exc:
-            if previous_module is None:
-                _sys.modules.pop(module_name, None)
-            else:
-                _sys.modules[module_name] = previous_module
             if exc.filename and _os.path.abspath(exc.filename) == functions_path:
                 raise RuntimeError(
                     f'Custom functions file not found: "{functions}".'
                 ) from None
             raise
-        except Exception:
-            if previous_module is None:
-                _sys.modules.pop(module_name, None)
-            else:
-                _sys.modules[module_name] = previous_module
-            raise
+        finally:
+            if not module_loaded:
+                if load_context is not None:
+                    load_context['custom_modules'].remove(custom_module_entry)
+                    _release_custom_modules([custom_module_entry])
+                elif _sys.modules.get(module_name) is custom_module:
+                    _sys.modules.pop(module_name, None)
         functions = [
             getattr(custom_module, method)
             for method in dir(custom_module)
@@ -1388,8 +1431,21 @@ def run(
         'recipe_name': parent_context.get('recipe_name') if parent_context else None,
         'recipe_name_variable': parent_context.get('recipe_name_variable') if parent_context else None,
         'wrangles_user': parent_context.get('wrangles_user') if parent_context else None,
+        'custom_modules': [],
     }
+    if parent_context is not None:
+        inherited_custom_modules = list(
+            parent_context.get('custom_modules', [])
+        )
+        run_context['custom_modules'] = inherited_custom_modules
+        _retain_custom_modules(inherited_custom_modules)
+
     context_token = _RECIPE_RUN_CONTEXT.set(run_context)
+    future = None
+
+    def cleanup_custom_modules():
+        _release_custom_modules(reversed(run_context['custom_modules']))
+
     try:
         # Parse recipe
         recipe, functions = _load_recipe(
@@ -1430,4 +1486,8 @@ def run(
                     pass
                 raise
     finally:
+        if future is not None and not future.done():
+            future.add_done_callback(lambda _: cleanup_custom_modules())
+        else:
+            cleanup_custom_modules()
         _RECIPE_RUN_CONTEXT.reset(context_token)

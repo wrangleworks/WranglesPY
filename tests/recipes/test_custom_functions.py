@@ -1,6 +1,9 @@
 """
 Test custom functions that are passed to recipes
 """
+import os
+import sys
+import time
 import traceback
 
 import wrangles
@@ -1433,6 +1436,120 @@ def raise_error():
     ]
     assert str(functions_path) in traceback_paths
     assert "<string>" not in traceback_paths
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    ["custom_functions.py", "custom_functions"]
+)
+def test_from_file_reads_current_source(tmp_path, file_name):
+    """
+    Test supported file names and avoid stale timestamp-based bytecode
+    """
+    functions_path = tmp_path / file_name
+    functions_path.write_text(
+        """import pandas as pd
+
+
+def read_value():
+    return pd.DataFrame({"value": ["first"]})
+""",
+        encoding="utf-8"
+    )
+    source_stat = functions_path.stat()
+    recipe = """
+        read:
+          - custom.read_value: {}
+    """
+
+    assert wrangles.recipe.run(
+        recipe,
+        functions=functions_path
+    )["value"][0] == "first"
+
+    functions_path.write_text(
+        functions_path.read_text(encoding="utf-8").replace("first", "other"),
+        encoding="utf-8"
+    )
+    os.utime(
+        functions_path,
+        ns=(source_stat.st_atime_ns, source_stat.st_mtime_ns)
+    )
+
+    assert wrangles.recipe.run(
+        recipe,
+        functions=functions_path
+    )["value"][0] == "other"
+
+
+def test_from_file_stays_registered_during_module_initialization(tmp_path):
+    """
+    Test a nested timeout retains its module while initialization completes
+    """
+    functions_path = tmp_path / "custom_functions.py"
+    functions_path.write_text(
+        """import sys
+import time
+from pathlib import Path
+
+import pandas as pd
+import wrangles
+
+
+def read_value():
+    time.sleep(0.05)
+    module_name = __name__
+    registered = sys.modules.get(module_name) is not None
+    Path(__file__).with_name("worker.txt").write_text(
+        f"{registered}|{module_name}",
+        encoding="utf-8"
+    )
+    return pd.DataFrame({"value": ["done"]})
+
+
+try:
+    wrangles.recipe.run(
+        '''
+        read:
+          - custom.read_value: {}
+        ''',
+        functions=read_value,
+        timeout=0.01
+    )
+except TimeoutError:
+    pass
+
+
+def read_result():
+    return pd.DataFrame({"value": ["imported"]})
+""",
+        encoding="utf-8"
+    )
+
+    assert wrangles.recipe.run(
+        """
+        read:
+          - custom.read_result: {}
+        """,
+        functions=functions_path
+    )["value"][0] == "imported"
+
+    worker_path = tmp_path / "worker.txt"
+    for _ in range(100):
+        if worker_path.exists():
+            break
+        time.sleep(0.01)
+
+    registered, module_name = worker_path.read_text(
+        encoding="utf-8"
+    ).split("|")
+    assert registered == "True"
+
+    for _ in range(100):
+        if module_name not in sys.modules:
+            break
+        time.sleep(0.01)
+    assert module_name not in sys.modules
 
 
 class TestVariableFunctions:
