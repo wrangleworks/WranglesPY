@@ -1,20 +1,15 @@
-# `extract.ai` configuration
+# `extract.ai` Configuration
 
 For a task-oriented introduction to defining attributes in Excel or directly
 in recipe YAML, see [`extract_ai_user_guide.md`](extract_ai_user_guide.md).
 
-The packaged defaults and base prompt live in
-`wrangles/ai_defaults.yml`. Set `WRANGLES_AI_CONFIG` to the path of a
-versioned replacement YAML file to override the complete configuration.
-Version 2 separates the provider/model catalog from operation settings. See
-[AI model configuration](ai_configuration.md) for structure, model-default roles,
-and compatibility with existing version-1 override files.
+The **External API Registry** (ExAPI Registry) supplies the packaged defaults and base prompt. Set `WRANGLES_AI_CONFIG` to a complete v5 replacement to customize them. [Registry YAML](../external_api_config/external_api_registry.yml) · [AI model configuration](ai_configuration.md)
 
-## Runtime defaults
+## Runtime Defaults
 
 - Provider: `openai`
 - Protocol: `responses`
-- Model: `gpt-6-luna` (also the default for `generate.ai`)
+- Model: `gpt-6-luna`
 - Default worker concurrency (`default_concurrency`): 32 per `extract.ai` call
 - Network timeout per HTTP attempt: 12 seconds
 - Retries: 1 additional attempt per row after a retryable failure
@@ -22,12 +17,19 @@ and compatibility with existing version-1 override files.
 - Response storage: enabled
 
 Recipes and Python calls can override these settings individually. Saved XL
-models and recipe outputs are compiled through the same definition compiler.
+models and recipe outputs use the same compiler. An explicit `model` overrides the saved model for one call. Omission selects the saved model first and the caller default next. `timeout` must be positive and finite.
+
+For each provider option, the call's value takes precedence over the configured default. On the Responses API,
+`max_tokens` and `max_completion_tokens` map to `max_output_tokens`. WranglesPY checks the resulting value
+against the applicable ExAPI Registry schemas before sending any rows.
+Use `defaults.parameters` for provider options such as `tools` and `tool_choice`.
+For example, setting `tools: [{type: web_search}]` and `tool_choice: required` there
+sends both fields on the Responses request. Keep Wrangles controls such as `request_timeout_seconds`
+and `retries` separate from provider options.
 
 When `threads` is omitted, the call uses
-`operations.extract.ai.defaults.default_concurrency` in version 2.
+`operations.extract.ai.actions.run.defaults.default_concurrency` from the ExAPI Registry.
 An explicit `threads` value can raise or lower concurrency for that call.
-Version-1 files continue to use `extract_ai.default_concurrency`.
 
 Each retry receives the full configured timeout. Queued rows and retry delays
 do not consume that timeout, so a complete batch can take much longer than one
@@ -36,7 +38,7 @@ waves; WranglesXL batches must still fit within XL's approximately 20-second
 request window. See [`extract_ai/README.md`](extract_ai/README.md) for timing
 and batch-size guidance.
 
-## Response storage and OpenAI logs
+## Response Storage and OpenAI Logs
 
 The packaged default is `store: true`. Responses API requests retain their
 inputs and outputs at OpenAI for later inspection in the project's **Logs >
@@ -59,10 +61,11 @@ wrangles:
 ```
 
 Direct Python calls can likewise pass `store=False`. A per-call value overrides
-the configuration. A replacement `WRANGLES_AI_CONFIG` file should set
-`operations.extract.ai.defaults.store` explicitly (`extract_ai.store` in version
-1); if it omits that key, the runtime's fallback
-is `true`.
+the default when the deployment permits it. To require storage to stay off in
+a replacement ExAPI Registry, set `operations.extract.ai.actions.run.defaults.store`
+to `false` and add `store: {const: false}` to that action's
+`parameter_schema.properties`. The External API Catalog compiler rejects a conflicting
+default. Python and recipe calls reject `store: true` before contacting OpenAI.
 
 Response storage is separate from the local result cache. Cache hits do not
 send another OpenAI request or create another stored response. Changing
@@ -71,8 +74,7 @@ reuse each other's cached results. Use `cache: false` only when a fresh
 request is needed for diagnosis, and keep caching enabled for normal runs.
 
 The `store` option applies to the Responses path and does not select the API
-protocol or create Agents SDK workflow traces. The Chat Completions
-compatibility path does not forward this option.
+protocol or create Agents SDK workflow traces. The packaged ExAPI Registry retires Chat Completions.
 
 ## Recipe and user labels in OpenAI logs
 
@@ -123,8 +125,7 @@ characters and values up to 512 characters; see the
 Automatically discovered labels are shortened to 512 characters if needed;
 invalid explicit metadata fails before any OpenAI request.
 
-Metadata is forwarded with both Responses and Chat Completions requests and
-is separate from model instructions. Stored Responses logs show the labels
+The Responses request carries metadata separately from its model instructions. Stored Responses logs show the labels
 when response storage is enabled. Effective metadata is part of the local
 result-cache identity, so changing a label causes a cache miss. It does not
 change the OpenAI prompt-cache key or enable workflow tracing.
@@ -151,14 +152,15 @@ normalization requirements, or other behavior that applies to the complete
 extraction. The former `messages` parameter remains available as a compatibility
 alias but is no longer advertised in the recipe schema. Do not provide both.
 
-## Nullable output fields
+## Nullable Output Fields
 
 Defined output keys remain required so strict Structured Outputs always return
 the complete response shape. Top-level values are nullable by default, allowing
 the model to return JSON `null` when the input does not support a value. Named
-nested properties are non-null by default. Python
-represents that value as `None`; presentation layers such as WranglesXL may
-convert it to an empty cell or empty string at their serialization boundary.
+nested properties are non-null by default. A direct Python call returns `None`
+for a null field. Recipe output in `columns` format uses an empty string for
+that field and preserves a returned array as a list. WranglesXL may display
+the missing value as an empty cell.
 
 Nullable enums automatically include JSON `null`. In an Excel Enum cell, an
 unquoted `null` token means JSON `null`; combining it with `Nullable: FALSE` is
@@ -282,8 +284,9 @@ Operational environment controls:
 | `WRANGLES_EXTRACT_AI_CACHE_LOG_EVERY` | Emit aggregate counters every N lookups; `0` disables logs |
 
 Cache telemetry contains only aggregate counters and sizes. It does not log
-cache keys or values. `wrangles.ai_cache.stats()` returns the current counters,
-and `wrangles.ai_cache.clear()` clears the warm-process cache.
+cache keys or values. `wrangles.ai.cache.stats()` returns the current counters,
+and `wrangles.ai.cache.clear()` clears the warm-process cache. The existing
+`wrangles.ai_cache` import shares the same cache and counters.
 
 ## Dynamic object schemas
 

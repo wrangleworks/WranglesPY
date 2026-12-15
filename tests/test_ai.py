@@ -54,7 +54,7 @@ def transport(monkeypatch):
         return {"model": kwargs["model"], "answers": answers, "usage": {"input_tokens": 10}}
 
     monkeypatch.setattr(typesafe, "call_systemone", call)
-    monkeypatch.setattr(openrouter, "call_systemone", call)
+    monkeypatch.setattr(openrouter, "call_decisions", call)
     return calls
 
 
@@ -92,7 +92,7 @@ def precise_transport(monkeypatch):
         return response
 
     monkeypatch.setattr(typesafe, "call_systemone", call)
-    monkeypatch.setattr(openrouter, "call_systemone", call)
+    monkeypatch.setattr(openrouter, "call_decisions", call)
     return calls, responses
 
 
@@ -290,7 +290,7 @@ def test_probability_rounding_preserves_endpoints_and_rounds_in_both_directions(
         return {"answers": {"repeat": {"type": "noul", "noul": value}}}
 
     client = openrouter if provider == "openrouter" else typesafe
-    monkeypatch.setattr(client, "call_systemone", call)
+    monkeypatch.setattr(client, "call_decisions" if provider == "openrouter" else "call_systemone", call)
     result = ai.true_false("state", NOUL, api_key="synthetic-key", provider=provider)
     assert result["repeat"] == {"probability_true": expected, "true_criteria": ""}
     assert isinstance(result["repeat"]["probability_true"], float)
@@ -433,7 +433,8 @@ def test_empty_batch_needs_no_credentials_or_catalog(transport, monkeypatch):
 def test_config_resolves_once_with_explicit_zero_and_false_overrides(transport, monkeypatch, tmp_path):
     config = ai_config.load()
     config["operations"]["ai.true_false"]["defaults"].update(default_concurrency=2, request_timeout_seconds=7.5, retries=3)
-    config["providers"]["typesafe"]["endpoints"]["systemone"] = "https://typesafe.example/evaluate"
+    config["providers"]["typesafe"]["apis"]["systemone"]["endpoint"] = "https://typesafe.example/evaluate"
+    config["providers"]["typesafe"]["models"]["custom-jev"] = {**config["providers"]["typesafe"]["models"]["jev-1.13.0"], "default_for": []}
     save_config(config, monkeypatch, tmp_path)
     original = ai_config.resolve
     resolutions = []
@@ -488,15 +489,12 @@ def test_openrouter_uses_its_own_environment_key_and_explicit_override(transport
     assert len(transport) == 2
 
 
-def test_composite_aliases_keep_legacy_catalog_role_runtime_defaults_and_cache(transport, monkeypatch, tmp_path):
+def test_composite_aliases_share_registry_selection_runtime_defaults_and_cache(transport, monkeypatch, tmp_path):
     config = ai_config.load()
-    # An existing version-2 catalog need not add a provider, operation, or role.
-    config["providers"].pop("openrouter", None)
-    assert "ai.decisions" not in config["operations"]
-    models = config["providers"]["typesafe"]["models"]
-    models["jev-1.13.0"]["default_for"].remove("ai.answers")
-    models["legacy-composite-model"] = {"status": "active", "default_for": ["ai.answers"]}
-    defaults = config["operations"]["ai.answers"]["defaults"]
+    config["providers"]["typesafe"]["models"]["team-jev"] = {"date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active", "apis": ["systemone"]}
+    selected = config["callers"]["wranglespy"]["operations"]["ai.decisions"]["actions"]["run"]["default_selection"]
+    selected["model"] = "team-jev"
+    defaults = config["operations"]["ai.decisions"]["actions"]["run"]["defaults"]
     defaults.update(default_concurrency=1, request_timeout_seconds=7, retries=0)
     defaults["cache"]["enabled"] = True
     save_config(config, monkeypatch, tmp_path)
@@ -514,7 +512,7 @@ def test_composite_aliases_keep_legacy_catalog_role_runtime_defaults_and_cache(t
     assert old_result == new_result == {"repeat": {"probability_true": 0.94, "true_criteria": ""}}
     assert operations == ["ai.answers", "ai.answers"]
     assert len(transport) == 1
-    assert transport[0]["model"] == "legacy-composite-model"
+    assert transport[0]["model"] == "team-jev"
     assert transport[0]["timeout"] == 7
     assert transport[0]["retries"] == 0
 
@@ -522,8 +520,11 @@ def test_composite_aliases_keep_legacy_catalog_role_runtime_defaults_and_cache(t
 def test_cache_identity_separates_providers_even_with_same_endpoint_model_and_key(transport, monkeypatch, tmp_path):
     config = ai_config.load()
     endpoint = "https://shared.example/systemone"
-    for provider in ("typesafe", "openrouter"):
-        config["providers"][provider]["endpoints"]["systemone"] = endpoint
+    for provider, api in (("typesafe", "systemone"), ("openrouter", "decisions")):
+        config["providers"][provider]["apis"][api]["endpoint"] = endpoint
+        config["providers"][provider].setdefault("models", {})["shared-model"] = {
+            "apis": [api], "status": "active", "date_added": "2026_12_01", "date_updated": "2026_12_02",
+        }
     save_config(config, monkeypatch, tmp_path)
     for provider in ("typesafe", "openrouter", "typesafe", "openrouter"):
         ai.true_false("state", NOUL, provider=provider, model="shared-model",
@@ -547,11 +548,12 @@ def test_invalid_runtime_settings_fail_before_requests(transport, overrides):
 @pytest.mark.parametrize("provider,name", [("typesafe", "Typesafe"), ("openrouter", "OpenRouter")])
 def test_unusable_endpoint_error_does_not_disclose_credentials(transport, monkeypatch, tmp_path, provider, name):
     config = ai_config.load()
-    config["providers"][provider]["endpoints"]["systemone"] = "https://user:private-value@example.com"
+    api = "decisions" if provider == "openrouter" else "systemone"
+    config["providers"][provider]["apis"][api]["endpoint"] = "https://user:private-value@example.com"
     save_config(config, monkeypatch, tmp_path)
     with pytest.raises(ValueError) as exc:
         ai.true_false("private-state", NOUL, api_key="private-key", provider=provider)
-    assert name in str(exc.value)
+    assert name.lower() in str(exc.value).lower()
     assert "private" not in str(exc.value)
     assert transport == []
 
@@ -579,13 +581,16 @@ def test_invalid_cache_environment_value_is_not_exposed_in_traceback(transport, 
 
 
 def test_cache_identity_includes_key_model_endpoint_state_and_questions(transport, monkeypatch, tmp_path):
+    config = ai_config.load()
+    config["providers"]["typesafe"]["models"]["other-model"] = {**config["providers"]["typesafe"]["models"]["jev-1.13.0"], "default_for": []}
+    save_config(config, monkeypatch, tmp_path)
     ai.true_false("a", NOUL, api_key="key-a", cache=True)
     ai.true_false("b", NOUL, api_key="key-a", cache=True)
     ai.true_false("a", NOUL, api_key="key-b", cache=True)
     ai.true_false("a", NOUL, api_key="key-a", model="other-model", cache=True)
     ai.true_false("a", {"repeat": {"instructions": "A different question?"}}, api_key="key-a", cache=True)
     config = ai_config.load()
-    config["providers"]["typesafe"]["endpoints"]["systemone"] = "https://other.example/systemone"
+    config["providers"]["typesafe"]["apis"]["systemone"]["endpoint"] = "https://other.example/systemone"
     save_config(config, monkeypatch, tmp_path)
     ai.true_false("a", NOUL, api_key="key-a", cache=True)
     # Output names only affect local projection, so renaming may reuse the answer.

@@ -20,7 +20,7 @@ FIXTURE_DIRECTORY = Path(__file__).resolve().parent
 REPOSITORY = FIXTURE_DIRECTORY.parents[2]
 RECIPE_FILE = FIXTURE_DIRECTORY / "search_ai_mode_test.recipe"
 REPLAY_FILE = None  # A prior JSON snapshot; relative paths start at REPOSITORY.
-OUTPUT_DIRECTORY = REPOSITORY / ".data"
+OUTPUT_DIRECTORY = REPOSITORY / ".data/ai_mode_tests"
 WRITE_OUTPUTS = True  # Unique Excel/JSON filenames preserve earlier trial evidence.
 PRETTY_PRINT = False
 NROWS = None  # None = all input rows; 1 = a one-row trial.
@@ -31,7 +31,7 @@ LANGUAGE = None  # SerpAPI hl, e.g. "en".
 EXTRACT_ENABLED = True
 EXTRACT_MODEL = None  # None selects the configured test role for extraction.
 EXTRACT_REASONING = {"effort": "low"}  # Source/offer matching benefits from reasoning.
-EXTRACT_THREADS = 1
+EXTRACT_THREADS = 5
 EXTRACT_TIMEOUT = 60
 EXTRACT_RETRIES = 0  # One attempt per row; no automatic retries.
 DESCRIPTION_HEADING = "Product Description"
@@ -81,7 +81,7 @@ INPUT_ROWS = [
 
 def structure_search_response(df, input, metadata, output, prefix=None, save_raw=False):
     """Preserve raw evidence and prepare link-free description prose for extraction."""
-    from wrangles._search_ai_content import google_product_url, unlink_description
+    from wrangles.search._content import google_product_url, unlink_description
 
     headings = [heading for entry in AI_MODE_QUERY for heading in entry
                 if heading not in {"base_query", "query_suffix"}]
@@ -122,7 +122,7 @@ def prepare_search_extraction(df, input, metadata, enabled=True):
 
 def validate_search_sources(df, input, references, pricing, diagnostics, metadata):
     """Check source URLs and IDs in place; leave the other AI outputs untouched."""
-    from wrangles._search_ai_extraction import validate_sources
+    from tests.fixtures.search_ai_mode.source_validation import validate_sources
 
     sources, offers, checks = [], [], []
     for refs, prices, body, ready, meta in zip(
@@ -193,7 +193,7 @@ def main():
         "JSON_OUTPUT_FILE": str(output_stem.with_suffix(".json")),
         "EXTRACT_ENABLED": EXTRACT_ENABLED,
         "EXTRACT_MODEL": (
-            EXTRACT_MODEL or wrangles.ai_config.resolve("extract.ai", role="test")["model"]
+            EXTRACT_MODEL or wrangles.ai_config.resolve("extract.ai")["model"]
         ) if EXTRACT_ENABLED else EXTRACT_MODEL,
         "EXTRACT_REASONING": EXTRACT_REASONING,
         "EXTRACT_THREADS": EXTRACT_THREADS,

@@ -4,26 +4,25 @@ Use `extract.ai` when each input row should produce one or more consistently
 named attributes. You can define the attributes in an Excel saved model or
 directly in a recipe. Both routes compile to the same output contract.
 
-## Model defaults and capabilities
+## Model Defaults and Capabilities
 
-`wrangles/ai_defaults.yml` is the packaged source of model configuration.
-The `extract.ai` default role selects `gpt-6-luna`. Omit `model` in ordinary
+The External API Registry (ExAPI Registry) supplies model defaults. [Registry YAML](../external_api_config/external_api_registry.yml)
+The packaged `extract.ai` caller default selects `gpt-6-luna`. Omit `model` in ordinary
 recipes to follow the configured default. Saved extraction model selection
 retains its existing precedence; saved model names are not automatically migrated.
 
-Version 2 groups models by provider, separates lifecycle status from default
+The ExAPI Registry groups models by provider, separates lifecycle status from default
 roles, and records model defaults and supported enum values together. Extraction
 settings such as concurrency, cache, and the base prompt belong to the operation.
 See [AI model configuration](ai_configuration.md) for the schema, caller coverage,
-override precedence, test-role selection, and version-1 compatibility.
+override precedence and test-role selection.
 
 Use `reasoning: none` or `reasoning: low` for a simple effort setting. The nested
 form, such as `reasoning: {effort: none}`, remains supported and can include other
 reasoning options. Both forms have the same precedence over saved and configured
 defaults. Extraction always sends the effective reasoning setting; unsupported
 settings produce a provider error. `verbosity: low | medium | high` remains
-separate. Supported values in the catalog describe the model; they are separate
-from the value requested by a recipe. Existing saved-model validation is preserved.
+separate. The ExAPI Registry lists the values a model supports. A recipe can request one of those values. Existing saved-model validation is preserved.
 
 For each model upgrade, verify capabilities against
 [OpenAI's model documentation](https://developers.openai.com/api/docs/models)
@@ -163,8 +162,7 @@ wrangles:
 ```
 
 With `model_id`, `output` is the destination dataframe column or columns. The
-saved model supplies the attribute schema, model, general instructions, and
-reasoning effort.
+saved definition supplies the attribute schema and general instructions. An explicit provider `model` or `reasoning` overrides its saved setting for that run. Omitting the argument preserves the saved choice. If the definition also omits it, WranglesPY uses the caller's External API Registry selection.
 
 The Excel settings panel currently offers reasoning effort `none` (default) and
 `low`. It stores this as `ReasoningEffort` and the runtime maps it to the
@@ -437,3 +435,7 @@ Before saving or running the definition, verify:
 - examples demonstrate decisions rather than repeating the description;
 - object examples contain every required non-null nested property; and
 - uncertain or absent information is represented by `null`, not invented data.
+
+## Runnable examples
+
+See the [extraction examples](../examples/extract_ai/README.md) for the recipe notebook and classification judge recipe.

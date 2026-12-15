@@ -761,7 +761,7 @@ class TestCreateJinja:
             input: data column
             output: description
             template: 
-                file: tests/samples/jinjadescriptiontemplate.jinja
+                file: tests/fixtures/jinjadescriptiontemplate.jinja
         """
         df = wrangles.recipe.run(recipe, dataframe=data)
         assert df['description'][0] == 'This is a 3 inch phillips head screwdriver'
@@ -1394,7 +1394,7 @@ class TestCreateEmbeddings:
                 wrangles.openai.embeddings(
                     ["test"],
                     api_key="fake-key",
-                    model="missing-embedding-model",
+                    model="text-embedding-3-small",
                     retries=2,
                 )
 
@@ -1419,7 +1419,7 @@ class TestCreateEmbeddings:
                 wrangles.openai.embeddings(
                     ["test"],
                     api_key="fake-key",
-                    model="missing-jina-model",
+                    model="jina-embeddings-v3",
                     provider="jina",
                     retries=2,
                 )

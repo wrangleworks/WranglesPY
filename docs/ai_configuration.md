@@ -1,103 +1,85 @@
-# AI model configuration
+# AI Model Configuration
 
-`wrangles/ai_defaults.yml` is the packaged catalog for AI model selection and
-defaults. Set `WRANGLES_AI_CONFIG` to a versioned replacement YAML file to use
-your own catalog. Start from a copy of the packaged file. Configuration is
-loaded locally and cached; call `wrangles.ai_config.clear_cache()` after changing
-an already-loaded file.
+The **External API Registry** (ExAPI Registry) defines model settings and caller selections. The **External API Catalog** (ExAPI Catalog) publishes the available choices for each caller. To customize this package, copy the complete v5 YAML, set `WRANGLES_AI_CONFIG` to its path, and call `wrangles.ai_config.clear_cache()` after editing it. [Registry YAML](../external_api_config/external_api_registry.yml) · [Catalog JSON](../external_api_config/external_api_catalog.json) · [Configuration guide](api_configuration.md)
 
-## Providers, models, and operations
+## Providers, Models, and Operations
 
-Version 2 groups models under their providers. Model entries describe lifecycle,
-default roles, model-specific defaults, and known supported parameter values.
-Operation settings hold concurrency, timeouts, caching, and extraction prompts.
+Model entries describe lifecycle, default roles, model-specific defaults and supported parameter values. Operations hold concurrency, timeouts, caching and extraction prompts.
 Optional `applications` metadata is a list of non-empty strings,
 such as `[embeddings]` or `[data_extraction, description_writing]`. These labels help readers find
-models; `default_for` selects defaults. Application labels are not sent to APIs.
+models. Migrated operations select defaults under `callers`. Application labels are not sent to APIs.
 Provider `documentation` links, including `model_cards`, are reference material
-and are kept separate from request `endpoints`.
+and are independent of request URLs in `apis.<api>.endpoint`.
 
-This is an excerpt; a replacement file should contain the complete catalog:
+The following excerpt shows the extraction settings in a complete ExAPI Registry.
 
 ```yaml
-version: 2
+version: 5
 providers:
   openai:
-    endpoints:
-      responses: https://api.openai.com/v1/responses
+    apis:
+      responses:
+        status: active
+        date_added: "2026_08_12"
+        date_updated: "2026_12_01"
+        endpoint: https://api.openai.com/v1/responses
     models:
       gpt-6-luna:
         status: active
+        date_added: "2026_09_26"
+        date_updated: "2026_12_02"
         applications: [data_extraction, description_writing]
-        default_for: [global, test, extract.ai, generate.ai]
+        apis: [responses]
+        default_for: []
         defaults:
           reasoning:
             effort: none
           text:
             verbosity: low
-        supported_values:
-          reasoning.effort: [none, low, medium, high, xhigh, max]
-          text.verbosity: [low, medium, high]
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: {type: string, enum: [none, low, medium, high, xhigh, max]}
+            verbosity: {type: string, enum: [low, medium, high]}
 operations:
   extract.ai:
-    provider: openai
-    protocol: responses
-    defaults:
-      default_concurrency: 32
-      request_timeout_seconds: 12
-      retries: 1
+    actions:
+      run:
+        compatible_apis:
+          - provider: openai
+            api: responses
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        defaults:
+          default_concurrency: 32
+          request_timeout_seconds: 12
+          retries: 1
+callers:
+  wranglespy:
+    operations:
+      extract.ai:
+        actions:
+          run:
+            default_selection: {provider: openai, api: responses, model: gpt-6-luna}
 ```
 
-`status` is `active`, `deprecated`, or `retired`. It describes the model's status
-in this catalog, not a live availability check against the provider. A model
-can serve several roles through `default_for`; each role has one default within
-a provider. Retired entries cannot hold default roles. Deprecated entries remain
-usable, including through default roles. Explicit model selection remains available
-for compatibility, including unlisted custom
-models and dated snapshots. Provider errors still determine actual availability.
-Selecting a deprecated model logs a warning naming its provider and model, then
-continues normally. This also applies to configured defaults, saved definitions,
-and tests. The warning is issued once per operation, outside row and retry loops;
-reading or resolving the catalog does not emit warnings.
+Every API and model has a lifecycle status and two quoted Registry dates. The caller checks the selected API and model before contacting the provider. A deprecated selection can run and produces one warning per invocation. Retired selections disappear from the ExAPI Catalog. A retired or unregistered ID fails, including an unregistered dated model ID. Register each supported snapshot explicitly to inherit settings from its base model. [Lifecycle and dates](api_configuration.md#api-and-model-lifecycle)
 
-The `global` role is a fallback for text extraction and generation. Embeddings
-and URL retrieval use their own roles and never inherit a text model. The `test`
-role is selected explicitly by a test or trial runner; importing pytest does
-not change production model selection.
+The packaged `generate.ai` and `test` roles select `gpt-6.1-terra` at `none`. The `global` role selects `gpt-6.2-sol` at `low`. Generation uses the global default automatically only when both its explicit model and its operation role are absent. Extraction and embeddings use their caller’s action selection.
 
-`supported_values` contains lists of enum values, not flags for individual enum
-members. It records capabilities for the models we configure; it is not an
-automatically discovered inventory of every provider model. A provider entry
-does not implement a new adapter. For example, the reserved Anthropic section
-does not enable Anthropic extraction.
+Model parameter schemas declare the reasoning, verbosity and embedding task choices an editor can display. A finite `enum` lists the choices. A `false` property schema marks an unsupported option. Provider availability is checked when making a request.
 
-Use `protocol_defaults` for tuning that applies only to a specific protocol:
+Use `protocol_defaults.<api>` for model tuning that applies to one provider API.
 
-```yaml
-gpt-4o-mini:
-  status: active
-  default_for: []
-  protocol_defaults:
-    chat_completions:
-      temperature: 0.2
-```
+## Resolution and Overrides
 
-## Resolution and overrides
-
-An operation selects its configured provider and protocol, then its model by
-default role. Model defaults and protocol-specific defaults are combined with
-operation defaults; operation defaults take precedence. Explicit caller
-arguments take precedence over resolved defaults, including `False` and `0`.
+The caller's action selects a provider, API and optional model. Shared defaults merge in API, model, protocol, operation/action and caller/action order. Explicit arguments take precedence, including `False` and `0`.
 Endpoint overrides remain available in APIs that already expose them.
 
 Packaged operations default to one additional retry after the first attempt,
 except Gemini URL retrieval, which defaults to no retries. Set `retries: 0`
-to disable retries. Temperature is model-specific: modern OpenAI
-models and Gemini URL retrieval leave it unset, while legacy GPT-4o Chat Completions
-keeps `0.2`. Unset temperature uses the provider's default (`1.0` for Gemini 3).
+to disable retries. The packaged OpenAI and Gemini inference defaults leave temperature to the provider.
 
-For extraction, a saved definition's model retains its existing precedence over
-the caller's `model`. Both tuning and runtime defaults are resolved for that
+For extraction, an explicit `model` overrides the saved model for that call. Omitting it preserves the saved model, then falls back to the caller's selection. Both tuning and runtime defaults are resolved for that
 selected model before applying explicit caller overrides.
 Extraction accepts the simple recipe form `reasoning: none` and the equivalent
 nested form `reasoning: {effort: none}`. Direct Python calls likewise accept
@@ -105,13 +87,13 @@ nested form `reasoning: {effort: none}`. Direct Python calls likewise accept
 the object form before resolving overrides; nested objects retain their other
 reasoning options.
 Explicit reasoning takes precedence over saved reasoning, which takes precedence
-over configured reasoning. Extraction defaults to `none` for every model,
-including unlisted and future models. Reasoning is always sent to the provider;
-unsupported settings produce a provider error instead of silently applying the
-provider default. Declared verbosity enums are checked against the requested
-value; unsupported verbosity values are warned about and omitted.
-Recipe reasoning includes `max`. Saved `ReasoningEffort` remains `none|low` to
-preserve compatibility with existing editors that use that narrower contract.
+over configured reasoning. Luna and Terra default to `none`. Sol 6.2 and Astra 6.2 default to `low`. For a registered PY selection, explicit reasoning is passed to the provider. Extraction checks verbosity against the API, model, operation and
+caller parameter schemas. If a rule excludes `low`, both the ExAPI Catalog
+and the default request omit the `low` fallback. A configured or explicit
+`medium` still applies when the schemas allow it. A caller can require
+verbosity. The resolver checks that requirement and any conditions on reasoning
+after combining the Registry defaults, saved reasoning and explicit arguments.
+Saved `ReasoningEffort` accepts a string, including extended efforts such as `high`. The XL caller's authoring policy offers `none` and `low`. Existing saved runs preserve their effort. Extraction reads the first populated saved model setting in this order: `GPTModel`, `AIModel`, `model`, `GPTModelName`.
 
 The config loader rejects malformed declarations, conflicting default roles,
 and configured enum defaults outside declared supported values. It does not
@@ -125,21 +107,20 @@ from wrangles import ai_config
 
 extraction = ai_config.resolve("extract.ai")
 embeddings = ai_config.resolve("embeddings")
-trial = ai_config.resolve("extract.ai", role="test")
+trial = ai_config.resolve("generate.ai", role="test")
 
 # Existing helper remains available.
 assert ai_config.extract_ai() == extraction
 ```
 
-`load()` returns a defensive copy of the active YAML structure. `resolve()` and
-`extract_ai()` return defensive copies of flat effective policies. Changing a
-returned dictionary does not alter cached configuration.
+`ai_config.load()` and `wrangles.api_config.load_snapshot().config` both return a defensive copy of the same ExAPI Registry. Model-based callers use `resolve()` or `extract_ai()` for effective request settings.
 
-## Integrated callers
+## Integrated Callers
 
 | Operation | Callers | Configured settings |
 | --- | --- | --- |
-| `ai.choose`, `ai.score`, `ai.true_false`, `ai.decisions` | Python and recipe structured decisions; `ai.answers` remains an alias | Provider, model, endpoint, concurrency, timeout, retries, cache |
+| `ai.choose`, `ai.score`, `ai.true_false`, `ai.decisions` (alias: `ai.answers`) | Python and recipe structured decisions | Provider, model, endpoint, concurrency, timeout, retries, cache |
+| `search.ai_mode` | Python and recipe Google AI Mode search | SerpAPI engine, endpoint, locale parameters, concurrency, raw-response inclusion |
 | `extract.ai` | Python and recipe extraction | Model, endpoints, model tuning, concurrency, timeout, retries, strictness, storage, cache, prompt |
 | `embeddings` | `openai.embeddings` and recipe `create.embeddings` | Provider, model, endpoint, batch size, concurrency, timeout, retries, precision, dimensions, Jina task/normalization/truncation |
 | `search.retrieve_link_content` | Python, recipe, and Gemini URL-context client | Model, endpoint/API version, concurrency, per-URL deadline, retries, thinking level, temperature/top-p/top-k/token limits/stop sequences |
@@ -147,61 +128,48 @@ returned dictionary does not alter cached configuration.
 | `huggingface` | Generic recipe task wrangle | Explicit model, endpoint, timeout, retries, task parameters |
 
 Configured provider request options use explicit allowlists so runtime settings
-and catalog metadata cannot leak into API payloads. Explicit request arguments
+and ExAPI Registry metadata cannot leak into API payloads. Explicit request arguments
 still override configured options. Gemini retrieval also accepts caller-supplied
 `GenerateContentConfig` options through keyword arguments. Extraction retains
 `messages`/`examples` aliases and recipe
 output-shape controls because existing callers use them. Private transport
 arguments and unused generation scaffolding have been removed where redundant.
 
-This catalog governs WranglesPY callers. WranglesXL saved-model authoring and
+The ExAPI Registry governs WranglesPY callers. WranglesXL saved-model authoring and
 WranglesJS note-generation calls still select models outside Python. Their model
 defaults require a separate client integration. SerpAPI AI Mode and WrangleWorks
 saved-model service endpoints own their server-side model selection.
 
-## Provider settings
+## Provider Settings
 
 ### OpenAI
 
 OpenAI embeddings retain `text-embedding-3-small` and their existing dimensions
 unless explicitly configured otherwise.
 
-OpenAI uses complete request URLs in `endpoints`: `/v1/responses`,
+OpenAI uses complete request URLs in `providers.openai.apis.<api>.endpoint`, including `/v1/responses`,
 `/v1/chat/completions`, and `/v1/embeddings` on `api.openai.com`.
 Provider documentation links are not request endpoints.
 
-The public `openai.chatGPT` wrapper has been removed. Legacy Chat Completions
-remains available through `extract.ai(protocol="chat_completions")`. Extraction
-resolves configuration once per operation and uses a private transport for its
-individual rows.
-
-The packaged OpenAI model reasoning defaults are `none`. Extraction and
-generation inherit those model settings without an operation-level reasoning
-override, so configured model defaults remain effective. Extraction also sends
-`none` when an unlisted model has no configured effort. Explicit caller and
-saved-definition settings retain their precedence.
+The packaged Registry retires Chat Completions, `gpt-4o` and `gpt-4o-mini`. Use Responses for extraction and generation. PY can explicitly select `gpt-6.2-astra` at `low` for either operation. Registered GPT-5 and plain Sol and Astra 6 models can run with a warning. The packaged Notes `summarize` binding selects `gpt-6.2-sol` at `low`. API-Core’s saved Notes Writer recipe has its own explicit selection. Its update is tracked separately. [Delivery plan](https://github.com/wrangleworks/WranglesPY/issues/1206)
 
 Generation remains unreleased. Its existing direct-Python and recipe strictness
 defaults are represented by `strict` and `recipe_strict`, respectively.
 
-Extraction uses the operation's `defaults` directly. There is no profile registry
-or caller-selectable preset behavior; the unused `profile` label has been removed.
-A named preset system is outside the current configuration work.
+Extraction combines `operations.extract.ai.actions.run.defaults` with the selected model and caller's settings.
 
 ### Jina
 
-Jina requires an explicit model or a Jina catalog model assigned the `embeddings`
-role; the package does not invent a Jina model default. Explicit Jina URLs retain
+Jina requires an explicit model unless the caller's `embeddings` run selection already names a Jina model. Explicit Jina URLs retain
 their existing provider inference. Jina uses the complete `/v1/embeddings`
-request URL on `api.jina.ai` in `endpoints`.
+request URL on `api.jina.ai` in `providers.jina.apis.embeddings.endpoint`.
 
-The catalog records Jina v5's `task` enum on the model: `retrieval.query`,
+The ExAPI Registry records Jina v5's `task` enum on the model: `retrieval.query`,
 `retrieval.passage`, `text-matching`, `clustering`, and `classification`. Its
 default is `text-matching`, matching the provider's documented default. Use
 `retrieval.passage` for indexed documents and `retrieval.query` for search queries;
 explicit caller `task` overrides the model default. Validation uses the selected
-model's catalog enum. Uncataloged older Jina models retain their existing task
-validation, including v3's `separation` value. See the
+model's configured enum. The registered `jina-embeddings-v3` accepts `separation` and leaves its task unset by default. See the
 [Jina API schema](https://api.jina.ai/openapi.json) for model-specific values.
 
 ### Google Gemini
@@ -211,8 +179,7 @@ URL-context tools. Its packaged settings explicitly select
 `thinking_level: minimal`, `request_timeout_seconds: 10`, and `retries: 0`.
 The Google SDK dependency requires version `1.64.0` or later for these controls.
 Use `model_id` to select another model, such as `gemini-3.6-flash`, and
-`thinking_level` to override the configured thinking level. The wrapper accepts
-`minimal`, `low`, `medium`, and `high`; actual support depends on the model.
+`thinking_level` to override the configured thinking level. The Registry also lists Gemini 4 Carbon, Neon and Hydrogen for explicit selection at `low`. All three accept `medium` and `high`. Neon and Hydrogen also accept `xhigh`. The default migration and live comparison are tracked in [#1317](https://github.com/wrangleworks/WranglesPY/issues/1317).
 Explicit `request_timeout_seconds` overrides the configured deadline.
 
 The deadline covers one URL's provider request, including all configured retries.
@@ -231,7 +198,7 @@ as a whole, including any selected `thinking_level`. See the
 `search.ai_mode` delegates its underlying model to SerpAPI/Google and has no
 selectable LLM model in this API.
 
-For Google, `endpoints.base_url` is the SDK service root
+For Google, `providers.google.apis.generate_content.endpoint` is the SDK service root
 `https://generativelanguage.googleapis.com`. The retrieval operation sets
 `api_version: v1beta`; the SDK appends the model and method. With the default
 `gemini-3.5-flash`, the complete request URL is
@@ -239,7 +206,7 @@ For Google, `endpoints.base_url` is the SDK service root
 Both the base URL and version are configurable. See the
 [Google API reference](https://ai.google.dev/api/generate-content).
 Google model names with or without the SDK's `models/` prefix share the same
-catalog defaults. Declare only one spelling for each model in the catalog.
+ExAPI Registry defaults. Declare only one spelling for each model in the ExAPI Registry.
 
 ### Typesafe
 
@@ -247,21 +214,15 @@ The four decision wrangles provide structured answers to common types of
 questions through [Typesafe](https://docs.typesafe.ai/introduction).
 `ai.choose` selects the best-fitting option, `ai.score` locates the input along
 ordered criteria, and `ai.true_false` returns the probability that a statement
-is true. `ai.decisions` answers any combination of these question types together;
-`ai.answers` remains an alias.
+is true. `ai.decisions` (alias: `ai.answers`) answers any combination of these question types together.
 They use Typesafe's `systemone` protocol at
 `https://api.typesafe.ai/v1/systemone`, with `jev-1.13.0` as their pinned default
-model. Each operation has its own default role; changing an extraction or global
-model does not change these operations. Explicit unlisted Typesafe model names
-remain available. Typesafe remains the packaged default provider; select
+model. The three typed operations have their own model roles. Composite decisions use the caller’s `run` selection. Register additional Typesafe model IDs before selecting them. Typesafe remains the packaged default provider; select
 `provider: openrouter` to use Microsoft Decision as described below. Adding
-another provider to the catalog alone does not implement an adapter for it.
+another provider to the ExAPI Registry alone does not implement an adapter for it.
 
-`ai.decisions` and its `ai.answers` alias share the existing `ai.answers`
-operation key, model `default_for` role, and cache namespace. Custom catalogs
-should retain `operations.ai.answers` and `default_for: [ai.answers]` for the
-composite wrangle. This preserves existing configuration until the broader
-provider configuration refactor; an `operations.ai.decisions` entry is not used.
+`ai.decisions` (alias: `ai.answers`) uses the caller’s `run` selection
+and the shared `ai.answers` cache namespace.
 
 Their packaged runtime defaults are 10 concurrent requests, a 30-second timeout,
 and one additional attempt after a transient failure. Caching is off by default
@@ -270,11 +231,11 @@ in Python to enable a bounded in-memory cache with a one-hour TTL, at most 512
 entries, and a maximum value size of 65,536 bytes. When enabled, duplicate
 in-flight requests share their result. Periodic cache logging is disabled.
 `WRANGLES_AI_CACHE_*` environment controls take precedence over caller and
-catalog settings, independently of the existing `WRANGLES_EXTRACT_AI_CACHE_*`
+ExAPI Registry settings, independently of the existing `WRANGLES_EXTRACT_AI_CACHE_*`
 controls. See [AI decisions](ai_answers.md) for question schemas, examples, output
 columns, and cache overrides.
 
-Keep credentials outside the catalog. Supply `api_key` explicitly, use the local
+Keep credentials outside the ExAPI Registry. Supply `api_key` explicitly, use the local
 `TYPESAFE_API_KEY` environment variable, or use `api_key: ${TYPESAFE_API_KEY}` in
 a hosted recipe with that managed secret. Hosted secrets are supplied as recipe
 variables; they are not placed in the worker's environment.
@@ -286,29 +247,37 @@ Select `provider: openrouter` on any of the four decision wrangles to use
 An explicit `model` can select another compatible decision model; this adapter
 does not call OpenRouter's chat or text-generation APIs.
 
-The provider uses the existing `protocol: systemone` configuration and the full
-request URL under `endpoints.systemone`:
+The Decision-1 model belongs to Microsoft. Its route names the intermediary, API and
+model ID to send on the wire. The endpoint belongs to OpenRouter.
 
 ```yaml
 providers:
-  openrouter:
-    endpoints:
-      systemone: https://openrouter.ai/api/alpha/decisions
+  microsoft:
     models:
-      microsoft/microsoft-decision-1:
+      microsoft-decision-1:
         status: active
-        default_for: [ai.choose, ai.score, ai.true_false, ai.answers]
+        date_added: "2026_11_11"
+        date_updated: "2026_11_27"
+        routed_via:
+          provider: openrouter
+          api: decisions
+          request_model: microsoft/microsoft-decision-1
+  openrouter:
+    apis:
+      decisions:
+        status: active
+        date_added: "2026_11_11"
+        date_updated: "2026_11_27"
+        endpoint: https://openrouter.ai/api/alpha/decisions
 ```
 
-This is a catalog excerpt, not a complete replacement file. The endpoint is
-OpenRouter's [alpha Decisions API](https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request),
-which sits outside `/api/v1`. The existing protocol key describes the shared
-decision request and response format. No Azure deployment or Azure credential
-is needed for this OpenRouter route.
+For composite decisions, `provider: microsoft` selects this model and
+`provider: openrouter` remains a supported spelling. The adapter uses
+`protocol: decisions`. [OpenRouter Decisions API](https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request)
 
 Supply `api_key` explicitly, use the local `OPENROUTER_API_KEY` environment
 variable, or use `api_key: ${OPENROUTER_API_KEY}` with a managed recipe secret.
-Authentication uses a Bearer token. Keep credentials outside the catalog.
+Authentication uses a Bearer token. Keep credentials outside the ExAPI Registry.
 
 OpenRouter uses the same operation runtime defaults described above, including
 **caching off by default**. Set `cache: true` in a recipe or `cache=True` in
@@ -318,7 +287,7 @@ Microsoft example and the provider's input and response requirements.
 ### Hugging Face
 
 Hugging Face's generic task wrangle retains its required explicit `model`:
-different tasks cannot share one model default. Its operation declares
+register each supported ID under `providers.huggingface.models`. The packaged example is `facebook/bart-large-cnn`. Its operation declares
 `requires_model: true`, and model entries can supply task-specific `parameters`
 and lifecycle status. Explicit parameters override configured values. Requests
 use the configured HF Inference base plus the model ID, currently
@@ -330,22 +299,3 @@ raw JSON results and retries transient failures only. See the
 
 The Anthropic provider entry is reserved for a future adapter. It does not
 enable Anthropic extraction or other runtime support.
-
-## Version-1 overrides
-
-Existing `version: 1` files with an `extract_ai` section remain supported with
-their original replacement semantics. Existing `model_capabilities` flags
-remain accepted on that compatibility path and retain packaged capability
-inheritance. Generation still follows a version-1 extraction model override;
-other operations use packaged defaults because version 1 did not configure them.
-This includes all four decision wrangles, with Typesafe as their default provider.
-
-A version-2 replacement remains authoritative: it must define any new operation
-you intend to use, its provider, and a default model role (unless you supply the
-model explicitly). An older version-2 file does not silently inherit the new
-`ai.*` entries from the packaged catalog. Update it from the packaged catalog
-before calling these operations.
-
-For new files, copy version 2 and edit the provider/model catalog and operation
-settings. The compatibility API `model_capabilities()` remains available for
-existing extraction internals; new configuration should use `supported_values`.

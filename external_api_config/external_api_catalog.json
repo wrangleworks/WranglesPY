@@ -1,0 +1,1346 @@
+{
+  "callers": {
+    "wranglespy": {
+      "operations": {
+        "ai.decisions": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "systemone",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "model": "jev-1.13.0",
+                  "provider": "typesafe",
+                  "status": "active"
+                },
+                {
+                  "api": "decisions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_11",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_11_11",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "model": "microsoft-decision-1",
+                  "provider": "microsoft",
+                  "routed_via": {
+                    "api": "decisions",
+                    "provider": "openrouter"
+                  },
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "systemone",
+                "model": "jev-1.13.0",
+                "provider": "typesafe"
+              }
+            }
+          }
+        },
+        "embeddings": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "text-embedding-3-small",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "text-embedding-3-large",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "jina-embeddings-v3",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "task": {
+                        "enum": [
+                          "retrieval.query",
+                          "retrieval.passage",
+                          "text-matching",
+                          "classification",
+                          "separation"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "jina",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1,
+                    "task": "text-matching"
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "jina-embeddings-v5-omni-small",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "task": {
+                        "enum": [
+                          "retrieval.query",
+                          "retrieval.passage",
+                          "text-matching",
+                          "clustering",
+                          "classification"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "jina",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "embeddings",
+                "model": "text-embedding-3-small",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "extract.ai": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6.1-terra",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "low"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6.2-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "low"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6.2-astra",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_02",
+                      "replacement": "gpt-6.2-sol",
+                      "status": "deprecated"
+                    }
+                  },
+                  "model": "gpt-6-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "low"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "replacement": "gpt-6.2-astra",
+                      "status": "deprecated"
+                    }
+                  },
+                  "model": "gpt-6-astra",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "deprecated"
+                    }
+                  },
+                  "model": "gpt-5.4-mini",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "deprecated"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "search.ai_mode": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "google_ai_mode",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "include_raw_response": false
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_27",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "gl": {
+                        "type": "string"
+                      },
+                      "hl": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "serpapi",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "google_ai_mode",
+                "provider": "serpapi"
+              }
+            }
+          }
+        },
+        "translate": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "translate",
+                  "defaults": {},
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_29",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    }
+                  },
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "source_language": {
+                        "type": "string"
+                      },
+                      "target_language": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "target_language"
+                    ],
+                    "type": "object"
+                  },
+                  "provider": "deepl",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "translate",
+                "provider": "deepl"
+              }
+            }
+          }
+        }
+      }
+    },
+    "wranglesxl": {
+      "operations": {
+        "ai.decisions": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "systemone",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "model": "jev-1.13.0",
+                  "provider": "typesafe",
+                  "status": "active"
+                },
+                {
+                  "api": "decisions",
+                  "defaults": {
+                    "cache": {
+                      "enabled": false
+                    },
+                    "decimals": 2,
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_11",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_11_11",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "model": "microsoft-decision-1",
+                  "provider": "microsoft",
+                  "routed_via": {
+                    "api": "decisions",
+                    "provider": "openrouter"
+                  },
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "systemone",
+                "model": "jev-1.13.0",
+                "provider": "typesafe"
+              }
+            }
+          }
+        },
+        "embeddings": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "text-embedding-3-small",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "text-embedding-3-large",
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "jina-embeddings-v3",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "task": {
+                        "enum": [
+                          "retrieval.query",
+                          "retrieval.passage",
+                          "text-matching",
+                          "classification",
+                          "separation"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "jina",
+                  "status": "active"
+                },
+                {
+                  "api": "embeddings",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "request_timeout_seconds": 30,
+                    "retries": 1,
+                    "task": "text-matching"
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "jina-embeddings-v5-omni-small",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "task": {
+                        "enum": [
+                          "retrieval.query",
+                          "retrieval.passage",
+                          "text-matching",
+                          "clustering",
+                          "classification"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "jina",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "embeddings",
+                "model": "text-embedding-3-small",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "extract.ai": {
+          "actions": {
+            "edit": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6.1-terra",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "provider": "openai"
+              },
+              "saved_model_replacements": {
+                "gpt-6-sol": "gpt-6.1-terra"
+              }
+            },
+            "run": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6-luna",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                },
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "cache": {
+                      "enabled": true
+                    },
+                    "default_concurrency": 32,
+                    "reasoning": {
+                      "effort": "none"
+                    },
+                    "request_timeout_seconds": 12,
+                    "retries": 1,
+                    "store": true,
+                    "strict": true,
+                    "text": {
+                      "verbosity": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6.1-terra",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "none",
+                          "low"
+                        ],
+                        "type": "string"
+                      },
+                      "verbosity": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "provider": "openai"
+              },
+              "saved_model_replacements": {
+                "gpt-6-sol": "gpt-6.1-terra"
+              }
+            }
+          }
+        },
+        "lookup.semantic": {
+          "actions": {
+            "edit": {
+              "choices": [
+                {
+                  "api": "embeddings",
+                  "defaults": {},
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_09_26",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    }
+                  },
+                  "model": "text-embedding-3-small",
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "embeddings",
+                "model": "text-embedding-3-small",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "notes": {
+          "actions": {
+            "summarize": {
+              "choices": [
+                {
+                  "api": "responses",
+                  "defaults": {
+                    "reasoning": {
+                      "effort": "low"
+                    }
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_08_12",
+                      "date_updated": "2026_12_01",
+                      "status": "active"
+                    },
+                    "model": {
+                      "date_added": "2026_12_02",
+                      "date_updated": "2026_12_02",
+                      "status": "active"
+                    }
+                  },
+                  "model": "gpt-6.2-sol",
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "reasoning": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "openai",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "responses",
+                "model": "gpt-6.2-sol",
+                "provider": "openai"
+              }
+            }
+          }
+        },
+        "search.ai_mode": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "google_ai_mode",
+                  "defaults": {
+                    "default_concurrency": 10,
+                    "include_raw_response": false
+                  },
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_27",
+                      "date_updated": "2026_11_27",
+                      "status": "active"
+                    }
+                  },
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "gl": {
+                        "type": "string"
+                      },
+                      "hl": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "provider": "serpapi",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "google_ai_mode",
+                "provider": "serpapi"
+              }
+            }
+          }
+        },
+        "translate": {
+          "actions": {
+            "run": {
+              "choices": [
+                {
+                  "api": "translate",
+                  "defaults": {},
+                  "lifecycle": {
+                    "api": {
+                      "date_added": "2026_11_29",
+                      "date_updated": "2026_11_29",
+                      "status": "active"
+                    }
+                  },
+                  "parameter_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "source_language": {
+                        "type": "string"
+                      },
+                      "target_language": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "target_language"
+                    ],
+                    "type": "object"
+                  },
+                  "provider": "deepl",
+                  "status": "active"
+                }
+              ],
+              "default_selection": {
+                "api": "translate",
+                "provider": "deepl"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "configuration": {
+    "revision": "fba0172ead75c9d8ade133d28f48fc64df25a7713ee27153ec15b9467c0faa2b",
+    "source": "packaged",
+    "version": 5
+  },
+  "package_version": "1.20.5",
+  "schema_version": 5
+}

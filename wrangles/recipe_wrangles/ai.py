@@ -6,6 +6,10 @@ import yaml as _yaml
 from .. import ai as _ai
 
 
+agent = _ai.agent
+skill = _ai.skill
+
+
 _FIELDS = _ai._FIELDS
 
 
@@ -15,7 +19,8 @@ def _output_columns(questions, kind=None):
 
 
 def _run(df, questions, kind, input=None, **settings):
-    _ai._validate_decimals(settings.get("decimals", 2))
+    if settings.get("decimals") is not _ai._INHERIT:
+        _ai._validate_decimals(settings.get("decimals", 2))
     prepared = _ai._prepare_questions(questions, kind=kind)
     if df.empty:
         for question in prepared.values():
@@ -66,7 +71,7 @@ def true_false(df: _pd.DataFrame, questions: dict, input=None, api_key=None,
 
 def decisions(df: _pd.DataFrame, questions: dict, input=None, api_key=None,
               model=None, provider=None, protocol=None, threads=None, timeout=None,
-              retries=None, cache=None, cache_ttl=None, decimals=2) -> _pd.DataFrame:
+              retries=None, cache=None, cache_ttl=None, decimals=_ai._INHERIT) -> _pd.DataFrame:
     return _run(df, questions, None, input=input, api_key=api_key,
                 model=model, provider=provider, protocol=protocol, threads=threads,
                 timeout=timeout, retries=retries, cache=cache, cache_ttl=cache_ttl, decimals=decimals)
@@ -74,7 +79,7 @@ def decisions(df: _pd.DataFrame, questions: dict, input=None, api_key=None,
 
 def answers(df: _pd.DataFrame, questions: dict, input=None, api_key=None,
             model=None, provider=None, protocol=None, threads=None, timeout=None,
-            retries=None, cache=None, cache_ttl=None, decimals=2) -> _pd.DataFrame:
+            retries=None, cache=None, cache_ttl=None, decimals=_ai._INHERIT) -> _pd.DataFrame:
     return decisions(df, questions, input=input, api_key=api_key,
                      model=model, provider=provider, protocol=protocol, threads=threads,
                      timeout=timeout, retries=retries, cache=cache, cache_ttl=cache_ttl, decimals=decimals)
@@ -254,19 +259,19 @@ def _schema(kind):
                           "additionalProperties": question_definition,
                           "description": "Questions to answer for each input row, keyed by their distinct labels."},
             "api_key": {"type": "string", "description": "Provider API key; defaults to TYPESAFE_API_KEY or OPENROUTER_API_KEY for the selected provider."},
-            "model": {"type": "string", "description": "Model ID; defaults to this wrangle's AI catalog selection."},
-            "provider": {"type": "string", "enum": ["typesafe", "openrouter"],
-                         "description": "Provider resolved through the AI catalog; the packaged default is typesafe. Use openrouter for Microsoft decision models."},
-            "protocol": {"type": "string", "enum": ["systemone"],
-                         "description": "Provider protocol selected through the AI catalog."},
+            "model": {"type": "string", "description": "Model ID selected by the External API Registry (ExAPI Registry) when omitted."},
+            "provider": {"type": "string", "enum": ["typesafe", "openrouter", "microsoft"] if kind is None else ["typesafe", "openrouter"],
+                         "description": "The packaged default is TypeSafe. Composite decisions also accept Microsoft as the model owner."},
+            "protocol": {"type": "string", "enum": ["systemone", "decisions"],
+                         "description": "Provider protocol selected by the ExAPI Registry."},
             "threads": {"type": "integer", "minimum": 1,
-                        "description": "Maximum row requests in parallel; defaults to the AI catalog."},
+                        "description": "Maximum simultaneous row requests. The ExAPI Registry supplies the default."},
             "timeout": {"type": "number", "exclusiveMinimum": 0,
-                        "description": "Per-attempt request timeout in seconds; defaults to the AI catalog."},
+                        "description": "Per-attempt request timeout in seconds. The ExAPI Registry supplies the default."},
             "retries": {"type": "integer", "minimum": 0,
-                        "description": "Additional attempts for retryable failures; defaults to the AI catalog."},
+                        "description": "Additional attempts for retryable failures. The ExAPI Registry supplies the default."},
             "decimals": {"type": "integer", "minimum": 0, "default": 2,
-                         "description": "Decimal places for returned scores, confidence, and probabilities, including for_each answers. Defaults to 2 for every provider; affects output only."},
+                         "description": "Decimal places for returned scores, confidence, and probabilities, including for_each answers. The packaged default is 2. Applies to output only."},
             "cache": {"type": "boolean", "description": "Reuse identical successful requests through the shared AI cache. Off by default for these wrangles; set true to enable."},
             "cache_ttl": {"type": "number", "exclusiveMinimum": 0,
                           "description": "Override the cache result lifetime in seconds."},
@@ -281,4 +286,37 @@ for _name, _kind in (("choose", "choose"), ("score", "score"),
         _definition["description"] = "Compatibility alias for `ai.decisions`. " + _definition["description"]
     if _kind is None:
         _definition["description"] += " Configuration and cache identity retain the existing `ai.answers` role."
+    globals()[_name].__doc__ = _yaml.safe_dump(_definition, sort_keys=False)
+
+
+_skill_ref = {"type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"}
+for _name in ("agent", "skill"):
+    _properties = {
+        "input": {"oneOf": [{"type": "string"}, {"type": "array", "minItems": 1,
+                   "uniqueItems": True, "items": {"type": "string"}}]},
+        "output": {"type": "object", "minProperties": 1, "additionalProperties": {
+            "type": "object", "additionalProperties": False, "required": ["type"],
+            "properties": {"type": {"enum": ["string", "integer", "number", "boolean"]},
+                           "description": {"type": "string"}}}},
+        "skill": _skill_ref,
+        "skill_package": {"type": "string", "description": "Agent Plugins directory. Defaults to WRANGLES_AGENT_PLUGIN."},
+        "model": {"type": "string", "default": "gpt-5-mini", "description": "OpenAI inference model ID; distinct from the Skill name."},
+        "api_key": {"type": "string", "description": "OpenAI BYOK key; defaults to OPENAI_API_KEY."},
+        "timeout": {"type": "number", "exclusiveMinimum": 0, "default": 120},
+    }
+    _definition = {"type": "object", "additionalProperties": False,
+        "description": "Apply instructions or a local Skill to the complete supplied dataframe using the optional local Copilot SDK and OpenAI BYOK.",
+        "required": ["input", "output"], "properties": _properties}
+    if _name == "agent":
+        _properties["instructions"] = {"type": "string", "pattern": r"\S"}
+        _properties["skills"] = {"type": "array", "minItems": 1, "uniqueItems": True, "items": {
+            "type": "object", "required": ["model_id"], "additionalProperties": False,
+            "properties": {"model_id": _skill_ref}}}
+        _definition["anyOf"] = [{"required": [key]} for key in ("instructions", "skill", "skills")]
+        _definition["not"] = {"required": ["skill", "skills"]}
+        _definition["if"] = {"required": ["skill_package"]}
+        _definition["then"] = {"anyOf": [{"required": ["skill"]}, {"required": ["skills"]}]}
+    else:
+        _properties["model_id"] = _skill_ref
+        _definition["oneOf"] = [{"required": ["skill"]}, {"required": ["model_id"]}]
     globals()[_name].__doc__ = _yaml.safe_dump(_definition, sort_keys=False)

@@ -93,8 +93,7 @@ and runtime settings.
 ## Model, thinking, and request options
 
 The packaged defaults are `gemini-3.5-flash`, `thinking_level: minimal`, a
-10-second deadline per URL, and no retries. Omitted options use the active AI
-configuration, so a replacement catalog can change these defaults. Override
+10-second deadline per URL, and no retries. Omitted options come from the External API Registry (ExAPI Registry). A replacement YAML file can change these defaults. Override
 `model_id`, `thinking_level`, or `request_timeout_seconds` in the recipe when
 needed. For example:
 
@@ -110,8 +109,7 @@ needed. For example:
     seed: 42
 ```
 
-`thinking_level` accepts `minimal`, `low`, `medium`, or `high`; support depends
-on the selected model. Additional options such as `max_output_tokens`, `top_p`,
+`gemini-3.5-flash` defaults to `minimal`. Explicit Gemini 4 Carbon, Neon and Hydrogen selections default to `low` and also support `medium` and `high`. Neon and Hydrogen additionally support `xhigh`. [Google thinking levels](https://aistudio.google.com/docs/thinking) Additional options such as `max_output_tokens`, `top_p`,
 and `temperature` are passed as top-level Gemini `GenerateContentConfig`
 settings. Explicit options override configured generation defaults. The
 installed Google SDK validates these options; their availability depends on
@@ -125,7 +123,7 @@ settings, an explicit `thinking_config` replaces the entire thinking
 configuration, including any `thinking_level`, rather than merging with it.
 
 The positive, finite `request_timeout_seconds` value limits the total provider
-request time for each URL, including any retries enabled in the AI catalog.
+request time for each URL, including any retries enabled in the ExAPI Registry.
 When the deadline expires, that URL returns a `Failure` result with an error
 and no extracted content; its position in the output is preserved. Cancellation
 and client cleanup may add a little time after the deadline. The deadline

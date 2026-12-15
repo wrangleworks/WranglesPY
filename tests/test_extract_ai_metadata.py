@@ -25,6 +25,8 @@ def _isolate_request_state(monkeypatch):
 @pytest.fixture(params=["responses", "chat_completions"])
 def transport(monkeypatch, request):
     protocol = request.param
+    if protocol == "chat_completions":
+        request.getfixturevalue("legacy_extraction_adapter")
     calls = []
 
     def post(**kwargs):

@@ -1,0 +1,5 @@
+# Supplemental wheels for 64-bit Windows on CPython 3.14.
+# lxml 6.2.1 published this wheel on its GitHub release but omitted it from PyPI.
+--find-links https://github.com/lxml/lxml/releases/download/lxml-6.2.1/lxml-6.2.1-cp314-cp314-win_amd64.whl#sha256=4507e3c6e0586c7d26aae76afe0c397a438f428ec8b9924ed60b2a482b6c24c7
+--only-binary lxml
+lxml>=6.2.1
