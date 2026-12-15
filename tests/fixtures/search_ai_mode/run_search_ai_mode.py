@@ -20,7 +20,7 @@ FIXTURE_DIRECTORY = Path(__file__).resolve().parent
 REPOSITORY = FIXTURE_DIRECTORY.parents[2]
 RECIPE_FILE = FIXTURE_DIRECTORY / "search_ai_mode_test.recipe"
 REPLAY_FILE = None  # A prior JSON snapshot; relative paths start at REPOSITORY.
-OUTPUT_DIRECTORY = REPOSITORY / ".data"
+OUTPUT_DIRECTORY = REPOSITORY / ".data/ai_mode_tests"
 WRITE_OUTPUTS = True  # Unique Excel/JSON filenames preserve earlier trial evidence.
 PRETTY_PRINT = False
 NROWS = None  # None = all input rows; 1 = a one-row trial.
@@ -31,7 +31,7 @@ LANGUAGE = None  # SerpAPI hl, e.g. "en".
 EXTRACT_ENABLED = True
 EXTRACT_MODEL = None  # None selects the configured test role for extraction.
 EXTRACT_REASONING = {"effort": "low"}  # Source/offer matching benefits from reasoning.
-EXTRACT_THREADS = 1
+EXTRACT_THREADS = 5
 EXTRACT_TIMEOUT = 60
 EXTRACT_RETRIES = 0  # One attempt per row; no automatic retries.
 DESCRIPTION_HEADING = "Product Description"
