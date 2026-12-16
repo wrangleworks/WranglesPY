@@ -6823,6 +6823,7 @@ class TestLookup:
         assert result['Value'].tolist()[300:500] == [2] * 200  # b values  
         assert result['Value'].tolist()[500:] == [3] * 100  # c values
 
+    @pytest.mark.live_model
     def test_lookup_by_dataframe_faster_than_by_row(self):  
         """  
         Test that lookup_mode: by_dataframe is faster than by_row
