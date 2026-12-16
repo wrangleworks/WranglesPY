@@ -114,9 +114,9 @@ def prepare_search_extraction(df, input, metadata, enabled=True):
     # Stable output columns also cover skipped rows and reset replayed results.
     for column, default in {
         "Product Description": "", "Match Confidence": "Uncertain",
-        "Specifications": [], "references": [], "Pricing": [],
+        "Specifications": [], "references": [], "Pricing": [], "Results Summary": {},
     }.items():
-        df[column] = [default.copy() if isinstance(default, list) else default for _ in range(len(df))]
+        df[column] = [default.copy() if isinstance(default, (list, dict)) else default for _ in range(len(df))]
     return df
 
 
