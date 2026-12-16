@@ -1,5 +1,6 @@
 """Offline Markdown-to-extract.ai trials and evidence validation."""
 
+from ast import literal_eval
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -54,6 +55,7 @@ def extracted():
     return {
         "Product Description": "The Example P12 supplies regulated power.",
         "Match Confidence": "Uncertain",
+        "Results Summary": {"reference_count": 3, "price_count": 2, "reference_ids": []},
         "Specifications": [{"name": "Voltage", "value": "12 VDC"}],
         "Pricing": [{"price": 13.15, "currency": "USD", "uom": "pack", "source": "Supplier A",
                     "reference_ids": ["02"], "price_text": "$13.15 USD per pack of 10, excluding VAT"}],
@@ -389,7 +391,9 @@ def test_trial_uses_direct_outputs_and_separate_input_identity(trial, extracted,
     schema = request["text"]["format"]["schema"]
     assert schema["additionalProperties"] is False
     properties = schema["properties"]
-    assert list(properties) == ["Product_Description", "Match_Confidence", "Specifications", "references", "Pricing"]
+    assert list(properties) == [
+        "Product_Description", "Match_Confidence", "Specifications", "references", "Pricing", "Results_Summary",
+    ]
     assert properties["Match_Confidence"]["enum"] == ["Certain", "Likely", "Uncertain"]
     assert "verbatim" in properties["Product_Description"]["description"]
     assert "no hyperlinks" in properties["Product_Description"]["description"]
@@ -419,6 +423,7 @@ def test_trial_uses_direct_outputs_and_separate_input_identity(trial, extracted,
     assert row["Product Description"] == extracted["Product Description"]
     assert row["Product Description"] in row["ai_mode_results_clean"]
     assert row["Specifications"] == extracted["Specifications"]
+    assert row["Results Summary"] == extracted["Results Summary"]
     assert "search_ai_extracted" not in row and "ai_mode_result_structured" not in row
     assert row["ai_mode_structured_meta"]["status"] == "complete"
     schema_text = json.dumps(request["text"]["format"]["schema"])
@@ -478,6 +483,7 @@ def test_snapshot_replays_without_search_and_raw_markdown_stays_outside_excel(tr
     workbook, = tmp_path.glob("*.xlsx")
     exported = pd.read_excel(workbook).iloc[0]
     assert "reference_ids" in exported["Pricing"] and "12 VDC" in exported["Specifications"]
+    assert literal_eval(exported["Results Summary"]) == first.iloc[0]["Results Summary"]
     monkeypatch.setattr(runner, "REPLAY_FILE", snapshot)
     # The transport metadata can recover a missing display-only query column.
     records = json.loads(snapshot.read_text(encoding="utf-8"))
@@ -492,7 +498,7 @@ def test_snapshot_replays_without_search_and_raw_markdown_stays_outside_excel(tr
     assert first.iloc[0]["ai_mode_results"] == second.iloc[0]["ai_mode_results"]
     assert first.iloc[0]["ai_mode_results_clean"] == second.iloc[0]["ai_mode_results_clean"]
     assert first.iloc[0]["search_query"] == second.iloc[0]["search_query"]
-    for column in ("Product Description", "Match Confidence", "Specifications", "Pricing", "references"):
+    for column in ("Product Description", "Match Confidence", "Specifications", "Pricing", "references", "Results Summary"):
         assert first.iloc[0][column] == second.iloc[0][column]
     assert "search_ai_extracted" not in second and "ai_mode_result_structured" not in second
 
@@ -510,6 +516,7 @@ def test_trial_skips_unusable_answers(trial, monkeypatch, markdown, state):
     row = runner.main().iloc[0]
     assert not trial[1]
     assert row["ai_mode_structured_meta"]["status"] == "skipped"
+    assert row["Results Summary"] == {}
     assert row["Pricing"] == []
     assert row["references"] == ([GOOGLE_REFERENCE] if state == "disabled" else [])
     assert row["Product Description"] == "" and row["Match Confidence"] == "Uncertain"
