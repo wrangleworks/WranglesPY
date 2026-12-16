@@ -11,13 +11,23 @@ jobs:
       issues: write
 
     steps:
-      - name: Self-assign to reporter
+      - name: Assign unassigned issues to the reporter
         uses: actions/github-script@v7
         with:
           script: |
-            await github.rest.issues.addAssignees({
+            if (context.payload.issue.assignees.length) return;
+
+            const issue = {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.issue.number,
-              assignees: ['mborodii-prog']
+              issue_number: context.issue.number
+            };
+
+            // Someone may have assigned the issue while the job was queued.
+            const { data } = await github.rest.issues.get(issue);
+            if (data.assignees.length) return;
+
+            await github.rest.issues.addAssignees({
+              ...issue,
+              assignees: [context.payload.issue.user.login]
             });
