@@ -20,8 +20,11 @@ override precedence and test-role selection.
 Use `reasoning: none` or `reasoning: low` for a simple effort setting. The nested
 form, such as `reasoning: {effort: none}`, remains supported and can include other
 reasoning options. Both forms have the same precedence over saved and configured
-defaults. Extraction always sends the effective reasoning setting; unsupported
-settings produce a provider error. `verbosity: low | medium | high` remains
+defaults. When the ExAPI Registry explicitly declares that a model does not
+support reasoning, extraction omits `reasoning` (Responses) or `reasoning_effort`
+(Chat Completions), including saved and explicit settings. Otherwise extraction
+sends the effective reasoning setting; unsupported effort values still produce
+a provider error. `verbosity: low | medium | high` remains
 separate. The ExAPI Registry lists the values a model supports. A recipe can request one of those values. Existing saved-model validation is preserved.
 
 For each model upgrade, verify capabilities against
