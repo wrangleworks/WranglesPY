@@ -1,7 +1,6 @@
 """Shared fixtures for integration tests."""
 from copy import deepcopy
 from datetime import datetime
-import os
 
 import pytest
 from wrangles import ai_config, data
@@ -21,13 +20,10 @@ def dev_model_api(request, monkeypatch):
 
     if not request.config.getoption("--dev-model-api"):
         pytest.skip("requires --dev-model-api and VPN access to dev Core/SSO")
-    user, password = os.getenv("WRANGLES_DEV_USER"), os.getenv("WRANGLES_DEV_PASSWORD")
-    if not user or not password:
-        pytest.skip("requires WRANGLES_DEV_USER and WRANGLES_DEV_PASSWORD")
+    if not config.api_user or not config.api_password:
+        pytest.skip("requires WRANGLES_USER and WRANGLES_PASSWORD or wrangles.authenticate()")
 
     monkeypatch.setattr(config, "api_host", "https://internal-api.wrangle.works")
-    monkeypatch.setattr(config, "api_user", user)
-    monkeypatch.setattr(config, "api_password", password)
     monkeypatch.setattr(config.keycloak, "host", "https://sso-dev.wrangle.works")
     monkeypatch.setattr(config.keycloak, "realm", "wrwx")
     monkeypatch.setattr(config.keycloak, "client_id", "services")

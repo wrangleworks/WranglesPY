@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def suite(pytester, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
-    monkeypatch.delenv("WRANGLES_DEV_USER", raising=False)
-    monkeypatch.delenv("WRANGLES_DEV_PASSWORD", raising=False)
+    monkeypatch.delenv("WRANGLES_USER", raising=False)
+    monkeypatch.delenv("WRANGLES_PASSWORD", raising=False)
     pytester.makeconftest((ROOT / "tests/conftest.py").read_text(encoding="utf-8"))
     return pytester
 
@@ -22,16 +22,16 @@ def test_dev_model_tests_require_explicit_opt_in(suite):
     suite.runpytest_subprocess("-q").assert_outcomes(skipped=1)
 
 
-def test_dev_model_tests_require_dev_credentials(suite):
+def test_dev_model_tests_require_login_credentials(suite):
     suite.makepyfile('def test_live(dev_model_api): assert False, "must not run"')
     result = suite.runpytest_subprocess("-q", "-rs", "--dev-model-api")
     result.assert_outcomes(skipped=1)
-    result.stdout.fnmatch_lines(["*requires WRANGLES_DEV_USER and WRANGLES_DEV_PASSWORD*"])
+    result.stdout.fnmatch_lines(["*requires WRANGLES_USER and WRANGLES_PASSWORD*"])
 
 
 def test_dev_requests_and_authentication_state_are_isolated(suite, monkeypatch):
-    monkeypatch.setenv("WRANGLES_DEV_USER", "dev-user")
-    monkeypatch.setenv("WRANGLES_DEV_PASSWORD", "dev-password")
+    monkeypatch.setenv("WRANGLES_USER", "shared-user")
+    monkeypatch.setenv("WRANGLES_PASSWORD", "shared-password")
     suite.makepyfile('''
 import json
 from datetime import datetime, timedelta
@@ -56,14 +56,15 @@ def test_dev_lifecycle(dev_model_api, monkeypatch):
     assert auth._access_token is None
     assert auth.refresh_token is None
     assert auth._access_token_expiry == datetime.min
-    assert config.api_user == "dev-user" and config.api_password == "dev-password"
+    assert config.api_user == "shared-user" and config.api_password == "shared-password"
     calls = []
     def request(session, method, url, **kwargs):
         calls.append((method.upper(), url))
         reply = requests.Response()
         reply.status_code = 200
         if url.endswith("/token"):
-            assert "username=dev-user" in kwargs["data"]
+            assert "username=shared-user" in kwargs["data"]
+            assert "password=shared-password" in kwargs["data"]
             body = {"access_token": "dev-token", "expires_in": 3600}
         else:
             assert kwargs["headers"]["Authorization"] == "Bearer dev-token"
