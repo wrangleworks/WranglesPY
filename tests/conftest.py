@@ -1,6 +1,7 @@
 """Shared fixtures for integration tests."""
 from copy import deepcopy
 from datetime import datetime
+from uuid import uuid4
 
 import pytest
 from wrangles import ai_config, data
@@ -33,6 +34,120 @@ def dev_model_api(request, monkeypatch):
     monkeypatch.setattr(auth, "_access_token_expiry", datetime.min)
     monkeypatch.setattr(auth, "refresh_token", None)
     return config.api_host
+
+
+@pytest.fixture
+def dev_model_factory(dev_model_api, request):
+    """Create seeded dev models; attempt every registered cleanup on teardown."""
+    import wrangles
+
+    def create(family, content, *, variant=None, settings=None):
+        name = f"Pytest {family} {uuid4().hex}"
+        content = deepcopy(content)
+        if family == "lookup":
+            options = deepcopy(settings or {})
+            if variant is not None:
+                options["variant"] = variant
+            response = wrangles.train.lookup(content, name=name, settings=options)
+        elif family == "extract":
+            response = wrangles.train.extract(content, name=name, variant=variant)
+        elif family in {"classify", "standardize"}:
+            response = getattr(wrangles.train, family)(content, name=name)
+        else:
+            raise ValueError(f"Unsupported test model family: {family}")
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise AssertionError("Model creation returned no model ID")
+        model_id = next((payload.get(key) for key in ("model_id", "id", "modelId", "model")
+                         if isinstance(payload.get(key), str) and payload[key]), None)
+        if model_id is None:
+            raise AssertionError("Model creation returned no model ID")
+        # Separate finalizers keep deleting other models even if one delete fails.
+        request.addfinalizer(lambda: wrangles.train.delete(model_id))
+        return model_id
+
+    return create
+
+
+@pytest.fixture
+def dev_classify_model(dev_model_factory):
+    return dev_model_factory("classify", [
+        ["rice", "Grains", ""], ["milk", "Dairy", ""], ["beef", "Meat", ""],
+    ])
+
+
+@pytest.fixture
+def dev_extract_model(dev_model_factory):
+    return dev_model_factory("extract", [
+        ["Rachel", "Rachel", ""], ["Dolores", "Dolores", ""], ["TARS", "TARS", ""],
+    ])
+
+
+@pytest.fixture
+def dev_extract_ai_model(dev_model_factory):
+    return dev_model_factory("extract", {
+        "Columns": ["Find", "Type"], "Data": [["Finish", "string"]],
+    }, variant="extract-ai")
+
+
+@pytest.fixture
+def dev_standardize_model(dev_model_factory):
+    return dev_model_factory("standardize", [
+        ["ASAP", "As Soon As Possible", ""], ["ETA", "Estimated Time of Arrival", ""],
+    ])
+
+
+@pytest.fixture
+def dev_lookup_model(dev_model_factory):
+    return dev_model_factory("lookup", {
+        "Columns": ["Key", "Value"],
+        "Data": [["Rachel", "Blade Runner"], ["Dolores", "Westworld"], ["TARS", "Interstellar"]],
+    })
+
+
+@pytest.fixture
+def dev_single_lookup_model(dev_model_factory):
+    return dev_model_factory("lookup", {"Columns": ["Key", "Value"], "Data": [["Rachel", "Blade Runner"]]})
+
+
+@pytest.fixture
+def dev_semantic_lookup_model(dev_model_factory):
+    return dev_model_factory("lookup", {
+        "Columns": ["Not Key", "Not Value"], "Data": [["Rachel", "Blade Runner"]],
+    }, variant="embedding", settings={
+        "MatchingColumns": ["Not Key"], "embeddings_columns": ["Not Key"],
+    })
+
+
+@pytest.fixture
+def dev_embedding_lookup_model(dev_model_factory):
+    return dev_model_factory("lookup", {
+        "Columns": ["Value", "Description"], "Data": [["Blade Runner", "Movie 1"]],
+    }, variant="embedding", settings={"embeddings_columns": ["Description"]})
+
+
+@pytest.fixture
+def dev_city_lookup_model(dev_model_factory):
+    return dev_model_factory("lookup", {
+        "Columns": ["City", "Country", "Code", "Currency"],
+        "Data": [["London", "UK", "LON", "GBP"], ["Paris", "France", "PAR", "EUR"],
+                 ["Seattle", "USA", "SEA", "USD"], ["Portland", "USA", "PDX", "USD"]],
+    }, variant="embedding", settings={"MatchingColumns": ["City"], "embeddings_columns": ["City"]})
+
+
+@pytest.fixture
+def dev_city_country_model(dev_model_factory):
+    return dev_model_factory("lookup", {
+        "Columns": ["City", "Country"], "Data": [["A", "X"], ["B", "Y"]],
+    }, variant="embedding", settings={"MatchingColumns": ["City"], "embeddings_columns": ["City"]})
+
+
+@pytest.fixture
+def dev_key_city_model(dev_model_factory):
+    return dev_model_factory("lookup", {
+        "Columns": ["Key", "City"], "Data": [["Alice", "London"], ["Charlie", "Paris"]],
+    })
 
 
 @pytest.fixture
