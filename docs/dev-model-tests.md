@@ -27,6 +27,16 @@ finalizer: every cleanup is attempted even when a test or another cleanup
 fails, and cleanup errors remain visible. Seed data and settings are copied
 before passing them to the SDK, so one model cannot change another's input.
 
+Cleanup is registered before waiting for the seed. `dev_model_ready` polls for
+`Ready` metadata and readable processed content, with a 120-second polling
+budget and one-second intervals. Pending/Processing states, transient metadata
+or content failures, and stale content are retried. Error/Failed states and
+authentication/authorization errors fail immediately. A readiness timeout still
+leaves the model registered for cleanup.
+
+Update/readback cases supply a content predicate to the same helper, so a
+response containing old rows cannot satisfy the test before processing finishes.
+
 Small per-test fixtures seed classify, pattern/AI extract, standardize, key
 lookup and embedding lookup models. Lookup seeds cover a single existing key,
 key/city rows, and city/country rows with known matching keys. UPDATE and UPSERT
@@ -55,9 +65,17 @@ Default CI runners do not opt in to VPN-only dev calls, so these integration
 cases skip there. `tests/test_dev_model_api.py` verifies opt-in behavior,
 authenticated creation/read/cleanup routing, and restoration offline using
 simulated HTTP. It also runs all 94 active training cases against a simulated
-Core API and verifies that every seeded model is cleaned up. These simulations
+Core API that responds 202 and delays seed/update processing across metadata
+polls, retaining stale content during updates. It verifies cleanup after every
+case, plus timeout/error cleanup and fail-fast authentication behavior. These simulations
 do not establish live dev database, storage or worker readiness.
 
 The mixed training module is now included in `pytest-local.ini`: its mocked
 cases run and its dev-only cases skip without the flag. Run the offline checks
 with `python -m pytest -c pytest-local.ini`.
+
+`tests/test_extract_codes_errors.py` runs the real live sort-order assertion
+against simulated HTTP errors, including older lists of supported modes and
+the current list containing `longest_core`. The assertion requires the 400
+sort_order diagnostic and recipe context, without freezing the list of valid
+modes. Wrong-parameter and non-400 errors must still fail it.

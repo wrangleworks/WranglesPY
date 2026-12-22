@@ -2,6 +2,7 @@
 from copy import deepcopy
 from datetime import datetime
 from uuid import uuid4
+from time import monotonic, sleep
 
 import pytest
 from wrangles import ai_config, data
@@ -37,7 +38,47 @@ def dev_model_api(request, monkeypatch):
 
 
 @pytest.fixture
-def dev_model_factory(dev_model_api, request):
+def dev_model_ready(dev_model_api):
+    """Wait for processed content, optionally requiring an updated value."""
+    def wait(model_id, *, matches=None, timeout=120, interval=1):
+        deadline = monotonic() + timeout
+        reason = "model is not ready"
+        while True:
+            try:
+                metadata = data.model(model_id)
+            except (data.AuthenticationError, data.AuthorizationError):
+                raise
+            except RuntimeError:
+                reason = "model metadata is unavailable"
+            else:
+                status = str(metadata.get("status", "")).casefold()
+                if status in {"error", "failed"}:
+                    raise RuntimeError(f"Dev model {model_id} entered {status} state")
+                reason = f"model status is {status or 'unknown'}"
+                if status == "ready":
+                    try:
+                        content = data.model_content(model_id)
+                    except (data.AuthenticationError, data.AuthorizationError):
+                        raise
+                    except RuntimeError:
+                        reason = "processed content is unavailable"
+                    else:
+                        if (isinstance(content, dict)
+                                and isinstance(content.get("Columns"), list)
+                                and isinstance(content.get("Data"), list)
+                                and (matches is None or matches(content))):
+                            return content
+                        reason = "processed content does not match the expected value"
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"Dev model {model_id} not ready within {timeout}s: {reason}")
+            sleep(min(interval, remaining))
+
+    return wait
+
+
+@pytest.fixture
+def dev_model_factory(dev_model_api, dev_model_ready, request):
     """Create seeded dev models; attempt every registered cleanup on teardown."""
     import wrangles
 
@@ -65,6 +106,7 @@ def dev_model_factory(dev_model_api, request):
             raise AssertionError("Model creation returned no model ID")
         # Separate finalizers keep deleting other models even if one delete fails.
         request.addfinalizer(lambda: wrangles.train.delete(model_id))
+        dev_model_ready(model_id)
         return model_id
 
     return create

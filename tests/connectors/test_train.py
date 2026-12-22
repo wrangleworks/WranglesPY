@@ -1208,7 +1208,7 @@ class TestTrainLookup:
 
     #### The following test is to ensure that calling train.lookup directly works as expected when... ####
     #### passed a list of data to train a semantic lookup model. ####
-    def test_lookup_directly_list_semantic(self, dev_semantic_lookup_model):
+    def test_lookup_directly_list_semantic(self, dev_semantic_lookup_model, dev_model_ready):
         """
         Test calling train.lookup directly with a list of data and no Key column
         """
@@ -1223,6 +1223,8 @@ class TestTrainLookup:
               model_id: {dev_semantic_lookup_model}
         """
         
+        dev_model_ready(dev_semantic_lookup_model, matches=lambda content: (
+            content["Columns"] == list_data[0] and content["Data"] == list_data[1:]))
         df = wrangles.recipe.run(recipe)
 
         assert df.columns.to_list() == ['Not Key', 'Not Value']
@@ -1701,7 +1703,7 @@ class TestTrainLookup:
         messages = [record.message for record in caplog.records if record.levelname == "INFO"]
         assert any("Lookup UPSERT: 1 rows inserted, 2 rows updated. Total rows:" in msg for msg in messages), "Log should mention rows inserted (variant specified)"
 
-    def test_insert_key_only(self, caplog, dev_key_city_model):
+    def test_insert_key_only(self, caplog, dev_key_city_model, dev_model_ready):
         """
         Test INSERT with only a Key column and no MatchingColumns/settings.
         """
@@ -1723,6 +1725,8 @@ class TestTrainLookup:
             - train.lookup:
                 model_id: {dev_key_city_model}
         """
+        dev_model_ready(dev_key_city_model, matches=lambda content: (
+            ["Rachel", "Toronto"] in content["Data"] and ["Dolores", "Canada"] in content["Data"]))
         df = wrangles.recipe.run(recipe)
         assert 'Rachel' in df['Key'].values
         assert 'Dolores' in df['Key'].values
@@ -1730,7 +1734,7 @@ class TestTrainLookup:
         assert 'Canada' in df['City'].values
         
 
-    def test_update_key_only(self, dev_key_city_model):
+    def test_update_key_only(self, dev_key_city_model, dev_model_ready):
         """
         Test UPDATE with only a Key column and no MatchingColumns/settings.
         """
@@ -1751,6 +1755,8 @@ class TestTrainLookup:
             - train.lookup:
                 model_id: {dev_key_city_model}
         """
+        dev_model_ready(dev_key_city_model, matches=lambda content:
+                        ["Alice", "London Updated"] in content["Data"])
         df = wrangles.recipe.run(recipe)
 
         assert 'London Updated' in df['City'].values

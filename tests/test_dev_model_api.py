@@ -111,9 +111,11 @@ import json
 from urllib.parse import urlsplit
 from uuid import uuid4
 import requests
+import conftest
 
 @pytest.fixture(autouse=True)
 def simulated_core(monkeypatch):
+    monkeypatch.setattr(conftest, "sleep", lambda _: None)
     models = {}
     def request(session, method, url, **kwargs):
         parsed = urlsplit(url)
@@ -133,7 +135,7 @@ def simulated_core(monkeypatch):
                 family = params["type"]
                 variant = params.get("variant", "key" if family == "lookup" else "pattern")
                 models[model_id] = dict(id=model_id, name=params["name"], purpose=family,
-                    variant=variant, type="diy", status="ready", path="synthetic", batch_size=5000,
+                    variant=variant, type="diy", status="Pending", path="synthetic", batch_size=5000,
                     tags=[], notes="", created_by={}, date_created="2026-01-01",
                     modified_by={}, date_modified="2026-01-01", settings={})
             if method in {"POST", "PUT"} and parsed.path == "/model/content":
@@ -141,11 +143,20 @@ def simulated_core(monkeypatch):
                 if isinstance(content, list):
                     content = {"Columns": content[0], "Data": content[1:]}
                 content.setdefault("Settings", {})
-                models[model_id]["content"] = content
+                models[model_id].update(pending_content=content, polls=0, status="Pending")
+                reply.status_code = 202
                 body = {"model_id": model_id}
             elif method == "GET" and parsed.path == "/model/content":
-                body = models[model_id]["content"]
+                body = models[model_id].get("content", {})
+                if not body:
+                    reply.status_code = 404
             elif method == "GET" and parsed.path == "/model/metadata":
+                model = models[model_id]
+                if model["status"] == "Pending":
+                    model["polls"] += 1
+                    if model["polls"] >= 2:
+                        model["content"] = model.pop("pending_content")
+                        model["status"] = "Ready"
                 body = {k: v for k, v in models[model_id].items() if k != "content"}
             elif method == "GET" and parsed.path == "/user/models":
                 body = [{k: v for k, v in model.items() if k != "content"} for model in models.values()]
@@ -197,6 +208,8 @@ def transport(monkeypatch):
             raise RuntimeError("simulated cleanup failure")
     monkeypatch.setattr(wrangles.train, "extract", create)
     monkeypatch.setattr(wrangles.train, "delete", delete)
+    monkeypatch.setattr(wrangles.data, "model", lambda _: {"status": "Ready"})
+    monkeypatch.setattr(wrangles.data, "model_content", lambda _: {"Columns": ["Find"], "Data": [["a"]]})
 
 @pytest.mark.xfail(strict=True, raises=RuntimeError, reason="exercise body failure and teardown")
 def test_failed_body(dev_model_factory):
@@ -214,3 +227,71 @@ def test_all_cleanups_attempted():
     # An expected teardown failure is still surfaced, after every other cleanup.
     result = suite.runpytest_subprocess("-q", "--dev-model-api")
     result.assert_outcomes(passed=1, xfailed=2)
+
+
+def test_readiness_retries_stale_content_and_cleans_up_failures(suite, monkeypatch):
+    monkeypatch.setenv("WRANGLES_USER", "shared-user")
+    monkeypatch.setenv("WRANGLES_PASSWORD", "shared-password")
+    suite.makepyfile('''
+import json
+from unittest.mock import Mock
+import pytest
+import requests
+import conftest
+import wrangles
+from wrangles import config, data
+
+deleted = []
+original_host = config.api_host
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    ticks = [0]
+    monkeypatch.setattr(conftest, "monotonic", lambda: ticks[0])
+    def sleep(seconds): ticks[0] += seconds
+    sleeper = Mock(side_effect=sleep)
+    monkeypatch.setattr(conftest, "sleep", sleeper)
+    return sleeper
+
+def test_pending_content_and_stale_update(dev_model_ready, monkeypatch, clock):
+    metadata = Mock(side_effect=[RuntimeError("metadata temporarily unavailable"),
+        *[{"status": status} for status in ["Pending", "Processing", "Ready", "Ready", "Ready"]]])
+    old = {"Columns": ["Value"], "Data": [["old"]]}
+    new = {"Columns": ["Value"], "Data": [["new"]]}
+    content = Mock(side_effect=[RuntimeError("not processed"), old, new])
+    monkeypatch.setattr(data, "model", metadata)
+    monkeypatch.setattr(data, "model_content", content)
+    assert dev_model_ready("id", matches=lambda c: c["Data"] == [["new"]]) == new
+    assert metadata.call_count == 6 and content.call_count == 3
+    assert clock.call_count == 5
+
+@pytest.mark.parametrize("error", [data.AuthenticationError, data.AuthorizationError])
+def test_authentication_errors_fail_fast(dev_model_ready, monkeypatch, clock, error):
+    metadata = Mock(side_effect=error("denied"))
+    monkeypatch.setattr(data, "model", metadata)
+    with pytest.raises(error): dev_model_ready("id")
+    assert metadata.call_count == 1
+    clock.assert_not_called()
+
+@pytest.mark.parametrize("state", ["Pending", "Error"])
+def test_factory_failure_keeps_cleanup_registered(dev_model_factory, monkeypatch, clock, state):
+    def create(*args, **kwargs):
+        reply = requests.Response()
+        reply.status_code = 202
+        reply._content = json.dumps({"model_id": state}).encode()
+        return reply
+    def delete(model_id):
+        assert config.api_host == "https://internal-api.wrangle.works"
+        deleted.append(model_id)
+    monkeypatch.setattr(wrangles.train, "extract", create)
+    monkeypatch.setattr(wrangles.train, "delete", delete)
+    monkeypatch.setattr(data, "model", lambda _: {"status": state})
+    with pytest.raises(TimeoutError if state == "Pending" else RuntimeError):
+        dev_model_factory("extract", [["a", "b", ""]])
+    if state == "Error": clock.assert_not_called()
+
+def test_cleanup_finished_in_dev():
+    assert deleted == ["Pending", "Error"]
+    assert config.api_host == original_host
+''')
+    suite.runpytest_subprocess("-q", "--dev-model-api").assert_outcomes(passed=6)
