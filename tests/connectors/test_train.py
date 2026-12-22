@@ -7,6 +7,26 @@ import pytest
 import logging
 import re
 import requests as _requests
+from urllib.parse import urlsplit
+
+
+@pytest.fixture(autouse=True)
+def _dev_only_live_requests(request, monkeypatch):
+    """This mixed module may mock HTTP or explicitly opt in to dev services."""
+    # Recipe loading otherwise attempts a background login even for pure
+    # column-validation cases when CI has WRANGLES_USER/PASSWORD configured.
+    monkeypatch.setattr(wrangles.auth, "get_applied_permission_group", lambda: None)
+    send = _requests.Session.request
+
+    def checked_send(session, method, url, **kwargs):
+        if (not request.config.getoption("--dev-model-api")
+                or urlsplit(url).scheme != "https"
+                or urlsplit(url).netloc not in {
+                    "internal-api.wrangle.works", "sso-dev.wrangle.works"}):
+            pytest.fail("Unmocked training-test HTTP requires --dev-model-api and dev Core/SSO")
+        return send(session, method, url, **kwargs)
+
+    monkeypatch.setattr(_requests.Session, "request", checked_send)
 
 class LogCapture(logging.Handler):
     def __init__(self, *args, **kwargs):
@@ -140,30 +160,30 @@ def _delete_model_from_log(caplog, log_marker):
 #
 # Classify
 #
-def test_classify_read():
+def test_classify_read(dev_classify_model):
     """
     Testing reading classify wrangle data (using Food data)
     """
-    recipe = """
+    recipe = f"""
     read:
       - train.classify:
-          model_id: 94674750-f9e1-44af
+          model_id: {dev_classify_model}
     """
     df = wrangles.recipe.run(recipe)
     assert df.iloc[0]['Category'] == 'Grains'
 
-def test_classify_write():
+def test_classify_write(dev_classify_model):
     """
     Writing data to a Wrangle (re-training)
     """
-    recipe = """
+    recipe = f"""
     write:
       - train.classify:
           columns:
             - Example
             - Category
             - Notes
-          model_id: 94674750-f9e1-44af
+          model_id: {dev_classify_model}
     """
     data = pd.DataFrame({
         'Example': ['rice', 'milk', 'beef'],
@@ -186,7 +206,7 @@ def test_classify_write_2():
                     - Example2
                     - Category2
                     - Notes2
-                model_id: 94674750-f9e1-44af
+                model_id: 00000000-0000-0000
             """,
             dataframe=pd.DataFrame({
                 'Example2': ['rice', 'milk', 'beef'],
@@ -228,7 +248,7 @@ def test_classify_read_two_cols_wrgl(mocker):
         """
         read:
         - train.classify:
-            model_id: 94674750-f9e1-44af
+            model_id: 00000000-0000-0000
         """
     )
     assert df.iloc[0].tolist() == ['Hello', 'Wrangles', '']
@@ -246,7 +266,7 @@ def test_classify_read_four_cols_error(mocker):
             """
             read:
             - train.classify:
-                model_id: 94674750-f9e1-44af
+                model_id: 00000000-0000-0000
             """
         )
 
@@ -283,6 +303,8 @@ def test_classify_write_name_posts_payload(monkeypatch):
         )
     ]
 
+@pytest.mark.skip(reason="requires a dev inference service for dev-created models")
+@pytest.mark.usefixtures("dev_model_api")
 def test_classify_name_creates_working_model(caplog):
     """
     A model trained via 'name' must work immediately for inference. Bug #972:
@@ -330,8 +352,9 @@ def test_classify_name_creates_working_model(caplog):
         if new_model_id:
             _delete_model(new_model_id)
 
-def test_classify_write_logs_new_model_id_integration(caplog):
+def test_classify_write_logs_new_model_id_integration(caplog, dev_model_api):
     caplog.set_level(logging.INFO)
+    model_name = f"Pytest Classify {uuid.uuid4().hex[:8]}"
     df = pd.DataFrame({
         'Example': ['apple', 'banana'],
         'Category': ['fruit', 'fruit'],
@@ -340,10 +363,10 @@ def test_classify_write_logs_new_model_id_integration(caplog):
 
     try:
         wrangles.recipe.run(
-            """
+            f"""
             write:
               - train.classify:
-                  name: Test Classify Model
+                  name: {model_name}
             """,
             dataframe=df
         )
@@ -356,42 +379,42 @@ class TestTrainExtract:
     """
     All tests for training extract wrangles
     """
-    def test_extract_read(self):
+    def test_extract_read(self, dev_extract_model):
         """
         Read extract wrangle data
         """
-        recipe = """
+        recipe = f"""
         read:
         - train.extract:
-            model_id: ee5f020e-d88e-4bd5
+            model_id: {dev_extract_model}
         """
         df = wrangles.recipe.run(recipe)
         assert len(df) == 3
 
-    def test_extract_read_no_optional_label(self):
+    def test_extract_read_no_optional_label(self, dev_extract_model):
         """
         Read an extract that does not have (Optional) in Output column
         """
-        recipe = """
+        recipe = f"""
         read:
           - train.extract:
-              model_id: 5313d577-0bb6-4174
+              model_id: {dev_extract_model}
         """
         df = wrangles.recipe.run(recipe)
         assert len(df) == 3
 
-    def test_extract_write_backwards_compatible(self):
+    def test_extract_write_backwards_compatible(self, dev_extract_model):
         """
         Writing data to a wrangle using backwards compatibility
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.extract:
             columns:
               - Entity to Find
               - Variation (Optional)
               - Notes
-            model_id: ee5f020e-d88e-4bd5
+            model_id: {dev_extract_model}
         """
         data = pd.DataFrame({
             'Entity to Find': ['Rachel', 'Dolores', 'TARS'],
@@ -401,18 +424,18 @@ class TestTrainExtract:
         df = wrangles.recipe.run(recipe, dataframe=data)
         assert df.iloc[0]['Entity to Find'] == 'Rachel'
 
-    def test_extract_write_backwards_compatible_adding_optional_label(self):
+    def test_extract_write_backwards_compatible_adding_optional_label(self, dev_extract_model):
         """
         Adding data to a wrangle that does not have (Optional) in Output column
         """
-        recipe="""
+        recipe=f"""
         write:
           - train.extract:
               columns:
                 - Find
                 - Output (Optional)
                 - Notes
-              model_id: 5313d577-0bb6-4174
+              model_id: {dev_extract_model}
         """
         data = pd.DataFrame({
             'Find': ['C#', 'F#', 'D#'],
@@ -423,18 +446,18 @@ class TestTrainExtract:
         assert df.iloc[0]['Output (Optional)'] == 'C Sharp'
 
 
-    def test_extract_write(self):
+    def test_extract_write(self, dev_extract_model):
         """
         Writing data to a wrangle (re-training)
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.extract:
             columns:
                 - Entity to Find
                 - Variation (Optional)
                 - Notes
-            model_id: ee5f020e-d88e-4bd5
+            model_id: {dev_extract_model}
         """
         data = pd.DataFrame({
             'Entity to Find': ['Rachel', 'Dolores', 'TARS'],
@@ -444,18 +467,18 @@ class TestTrainExtract:
         df = wrangles.recipe.run(recipe, dataframe=data)
         assert df.iloc[0]['Entity to Find'] == 'Rachel'
 
-    def test_extract_write_2_0(self):
+    def test_extract_write_2_0(self, dev_extract_model):
         """
         Writing data to a wrangle (re-training)
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.extract:
             columns:
                 - Find
                 - Output (Optional)
                 - Notes
-            model_id: ee5f020e-d88e-4bd5
+            model_id: {dev_extract_model}
         """
         data = pd.DataFrame({
             'Find': ['Rachel', 'Dolores', 'TARS'],
@@ -465,18 +488,18 @@ class TestTrainExtract:
         df = wrangles.recipe.run(recipe, dataframe=data)
         assert df.iloc[0]['Find'] == 'Rachel'
 
-    def test_extract_write_no_optional_label(self):
+    def test_extract_write_no_optional_label(self, dev_extract_model):
         """
         Writing data to a wrangle re-training without (Optional)
         """
-        recipe="""
+        recipe=f"""
         write:
           - train.extract:
               columns:
                 - Find
                 - Output
                 - Notes
-              model_id: 5313d577-0bb6-4174
+              model_id: {dev_extract_model}
         """
         data = pd.DataFrame({
             'Find': ['C#', 'F#', 'D#'],
@@ -521,14 +544,14 @@ class TestTrainExtract:
             )
         ]
 
-    def test_extract_ai_write(self):
+    def test_extract_ai_write(self, dev_extract_ai_model):
         """
         Writing data to a wrangle (re-training)
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.extract:
-            model_id: d188e7a7-9de8-4565
+            model_id: {dev_extract_ai_model}
         """
         data = pd.DataFrame({
             'Find': ['Finish', 'Length', 'Product Type'],
@@ -551,7 +574,7 @@ class TestTrainExtract:
                 """
                 write:
                 - train.extract:
-                    model_id: d188e7a7-9de8-4565
+                    model_id: 00000000-0000-0000
                     name: My Wrangle Has a First Name, It's O-S-C-A-R
                 """,
                 dataframe=pd.DataFrame({
@@ -597,7 +620,7 @@ class TestTrainExtract:
                 """
                 write:
                 - train.extract:
-                    model_id: d188e7a7-9de8-4565
+                    model_id: 00000000-0000-0000
                     variant: ai
                 """,
                 dataframe=pd.DataFrame({
@@ -623,7 +646,7 @@ class TestTrainExtract:
                 """
                 write:
                 - train.extract:
-                    model_id: d188e7a7-9de8-4565
+                    model_id: 00000000-0000-0000
                 """,
                 dataframe=pd.DataFrame({
                     'Default': ['None', 'None', 'None'],
@@ -633,10 +656,11 @@ class TestTrainExtract:
                 })
             )
 
-    def test_extract_write_2(self):
+    def test_extract_write_2(self, monkeypatch):
         """
         Incorrect columns for extract write
         """
+        monkeypatch.setattr(wrangles.connectors.train, "_model", lambda _: {"variant": "pattern"})
         with pytest.raises(ValueError, match="must be provided for train.extract"):
             wrangles.recipe.run(
                 """
@@ -646,7 +670,7 @@ class TestTrainExtract:
                         - Find2
                         - Output (Optional)2
                         - Notes2
-                    model_id: ee5f020e-d88e-4bd5
+                    model_id: 00000000-0000-0000
                 """,
                 dataframe=pd.DataFrame({
                     'Find2': ['Rachel', 'Dolores', 'TARS'],
@@ -678,11 +702,12 @@ class TestTrainExtract:
                 })
             )
 
-    def test_extract_write_old_version_no_variant(self):
+    def test_extract_write_old_version_no_variant(self, monkeypatch):
         """
         Tests that variant is set to pattern when retraining an old model that
         did not have a variant set.
         """
+        monkeypatch.setattr(wrangles.connectors.train, "_model", lambda _: {"variant": None})
         with pytest.raises(ValueError, match="The columns Find, Output, Notes must be provided for train.extract."):
             wrangles.recipe.run(
                 """
@@ -692,7 +717,7 @@ class TestTrainExtract:
                         - Not Find
                         - Not Output
                         - Not Notes
-                    model_id: ee5f020e-d88e-4bd5
+                    model_id: 00000000-0000-0000
                 """,
                 dataframe=pd.DataFrame({
                     'Not Find': ['Rachel', 'Dolores', 'TARS'],
@@ -722,6 +747,8 @@ class TestTrainExtract:
                 })
             )
 
+    @pytest.mark.skip(reason="requires a dev inference service for dev-created models")
+    @pytest.mark.usefixtures("dev_model_api")
     def test_extract_name_creates_working_model(self, caplog):
         """
         A model trained via 'name' must work immediately for inference. Bug #972:
@@ -775,6 +802,8 @@ class TestTrainExtract:
             if new_model_id:
                 _delete_model(new_model_id)
 
+    @pytest.mark.skip(reason="requires a dev inference service for dev-created models")
+    @pytest.mark.usefixtures("dev_model_api")
     def test_extract_name_creates_working_model_after_short_wait(self, caplog):
         """
         Regression test for Bug #972: training a new extract wrangle by 'name'
@@ -835,21 +864,21 @@ class TestTrainLookup:
     All tests for train.lookup
     """
 
-    def test_lookup_read(self):
+    def test_lookup_read(self, dev_lookup_model):
         """
         Read lookup wrangle data
         """
-        recipe = """
+        recipe = f"""
         read:
           - train.lookup:
-              model_id: 3c8f6707-2de4-4be3
+              model_id: {dev_lookup_model}
         """
         df = wrangles.recipe.run(recipe)
         assert df.columns.to_list() == ['Key', 'Value']
         assert "Rachel" in df['Key'].values
         assert "Dolores" in df["Key"].values
 
-    def test_lookup_write(self):
+    def test_lookup_write(self, dev_lookup_model):
         """
         Writing data to a Lookup Wrangle (re-training) and check logging
         """
@@ -857,10 +886,10 @@ class TestTrainLookup:
         log_capture = LogCapture()
         logger.addHandler(log_capture)
         logger.setLevel(logging.INFO)
-        recipe = """
+        recipe = f"""
         write:
           - train.lookup:
-              model_id: 3c8f6707-2de4-4be3
+              model_id: {dev_lookup_model}
         """
         data = pd.DataFrame({
             'Key': ['Rachel', 'Dolores', 'TARS'],
@@ -890,14 +919,14 @@ class TestTrainLookup:
                 })
             )
 
-    def test_semantic_lookup_write_duplicates(self):
+    def test_semantic_lookup_write_duplicates(self, dev_semantic_lookup_model):
         """
         Test that semantic lookups are allowed to have duplicate keys
         """
-        recipe = """
+        recipe = f"""
         write:
           - train.lookup:
-              model_id: e8658a6f-c694-45d0
+              model_id: {dev_semantic_lookup_model}
         """
         data = pd.DataFrame({
             'Key': ['Rachel', 'Rachel', 'Dolores', 'TARS'],
@@ -906,14 +935,14 @@ class TestTrainLookup:
         df = wrangles.recipe.run(recipe, dataframe=data)
         assert df.iloc[0]['Key'] == 'Rachel' and df.iloc[0]['Value'] == 'Blade Runner'
 
-    def test_lookup_write_columns(self):
+    def test_lookup_write_columns(self, dev_lookup_model):
         """
         Writing data to a Lookup Wrangle (re-training)
         """
-        recipe = """
+        recipe = f"""
         write:
           - train.lookup:
-              model_id: 3c8f6707-2de4-4be3
+              model_id: {dev_lookup_model}
               columns:
                 - Key
                 - Value
@@ -925,16 +954,16 @@ class TestTrainLookup:
         df = wrangles.recipe.run(recipe, dataframe=data)
         assert df.iloc[0]['Key'] == 'Rachel' and df.iloc[0]['Value'] == 'Blade Runner'
 
-    def test_lookup_write_no_key(self):
+    def test_lookup_write_no_key(self, dev_lookup_model):
         """
         Writing data to a Lookup Wrangle (re-training) without Key
         """
         with pytest.raises(ValueError, match="Data must contain one column named Key"):
             wrangles.recipe.run(
-                """
+                f"""
                 write:
                   - train.lookup:
-                      model_id: 3c8f6707-2de4-4be3
+                      model_id: {dev_lookup_model}
                       columns:
                         - Value
                 """,
@@ -953,7 +982,7 @@ class TestTrainLookup:
                 """
                 write:
                   - train.lookup:
-                      model_id: 3c8f6707-2de4-4be3
+                      model_id: 00000000-0000-0000
                       name: My Lookup Wrangle
                       columns:
                         - Key
@@ -984,14 +1013,14 @@ class TestTrainLookup:
                 })
             )
   
-    def test_insert_success(self):  
+    def test_insert_success(self, dev_single_lookup_model):
         """  
         Test successful insert of new lookup model  
         """  
         recipe = f"""
         write:
           - train.lookup:
-              model_id: 3c8f6707-2de4-4be3 
+              model_id: {dev_single_lookup_model}
               action: INSERT
               variant: key
         """
@@ -1002,7 +1031,7 @@ class TestTrainLookup:
         df = wrangles.recipe.run(recipe, dataframe=data)
         assert df.iloc[0]['Key'] == 'Rachel' and df.iloc[0]['Value'] == 'Blade Runner'
   
-    def test_insert_duplicate_keys(self):  
+    def test_insert_duplicate_keys(self, dev_lookup_model):
         """  
         Test insert fails when DataFrame contains duplicate keys  
         """  
@@ -1013,7 +1042,7 @@ class TestTrainLookup:
         recipe = f"""
             write:
             - train.lookup:
-                model_id: 3c8f6707-2de4-4be3 
+                model_id: {dev_lookup_model}
                 action: INSERT
                 variant: key
             """ 
@@ -1088,7 +1117,7 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match="Unsupported action: INVALID_ACTION"):  
             wrangles.recipe.run(recipe, dataframe=df)  
   
-    def test_update_model(self):  
+    def test_update_model(self, dev_lookup_model):
         """  
         Test UPDATE action with existing model
         """  
@@ -1097,17 +1126,17 @@ class TestTrainLookup:
             'Value': ['Updated Rachel', 'Updated Dolores', 'Updated Phipi']  
         })  
           
-        recipe = """  
+        recipe = f"""
         write:  
           - train.lookup:  
-              model_id: 3c8f6707-2de4-4be3
+              model_id: {dev_lookup_model}
               action: UPDATE  
         """  
         
         df = wrangles.recipe.run(recipe, dataframe=df)  
         assert df.iloc[0]['Key'] == 'Rachel' and df.iloc[0]['Value'] == 'Updated Rachel'
                                                             
-    def test_upsert_new_model_recipe(self):
+    def test_upsert_new_model_recipe(self, dev_model_api):
         """
         Test upsert creates new model when model_id doesn't exist
         """
@@ -1139,7 +1168,7 @@ class TestTrainLookup:
             if model_id:
                 wrangles.train.delete(model_id)
   
-    def test_action_parameter_upsert(self):  
+    def test_action_parameter_upsert(self, dev_single_lookup_model):
         """  
         Test write method with action='UPSERT'  
         """  
@@ -1150,7 +1179,7 @@ class TestTrainLookup:
         recipe = f"""  
         write:  
         - train.lookup:  
-            model_id: b2cd1a8a-4d99-4be1
+            model_id: {dev_single_lookup_model}
             action: UPSERT  
             variant: key  
         """  
@@ -1158,14 +1187,14 @@ class TestTrainLookup:
         assert len(result) == 1
         assert result.iloc[0]['Key'] == 'Rachel' and result.iloc[0]['Value'] == 'Updated Rachel'
 
-    def test_lookup_semantic_no_key(self):
+    def test_lookup_semantic_no_key(self, dev_semantic_lookup_model):
         """
         Test training a semantic lookup without Key column
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.lookup:
-            model_id: 89637e77-7214-49a0
+            model_id: {dev_semantic_lookup_model}
             settings:
               MatchingColumns:
                 - Not Key
@@ -1179,35 +1208,37 @@ class TestTrainLookup:
 
     #### The following test is to ensure that calling train.lookup directly works as expected when... ####
     #### passed a list of data to train a semantic lookup model. ####
-    def test_lookup_directly_list_semantic(self):
+    def test_lookup_directly_list_semantic(self, dev_semantic_lookup_model, dev_model_ready):
         """
         Test calling train.lookup directly with a list of data and no Key column
         """
         # Use a list of data in order to hit the checks in train.lookup
         list_data = [['Not Key', 'Not Value'],['Rachel', 'Blade Runner'], ['Dolores', 'Westworld'], ['TARS', 'Interstellar']]
-        wrangles.train.lookup(data=list_data, model_id='89637e77-7214-49a0', settings={'MatchingColumns': ['Not Key']})
+        wrangles.train.lookup(data=list_data, model_id=dev_semantic_lookup_model, settings={'MatchingColumns': ['Not Key']})
 
         # Read lookup to ensure that the model was trained correctly
-        recipe = """
+        recipe = f"""
         read:
           - train.lookup:
-              model_id: 89637e77-7214-49a0
+              model_id: {dev_semantic_lookup_model}
         """
         
+        dev_model_ready(dev_semantic_lookup_model, matches=lambda content: (
+            content["Columns"] == list_data[0] and content["Data"] == list_data[1:]))
         df = wrangles.recipe.run(recipe)
 
         assert df.columns.to_list() == ['Not Key', 'Not Value']
 
-    def test_semantic_lookup_no_key_no_embeddings_columns(self):
+    def test_semantic_lookup_no_key_no_embeddings_columns(self, dev_embedding_lookup_model):
         """
         Test error when training a semantic lookup without Key column and without embeddings_columns
         """
         with pytest.raises(ValueError, match="Semantic lookup: You must provide either a 'Key' column or 'MatchingColumns' in settings."):
             wrangles.recipe.run(
-                """
+                f"""
                 write:
                 - train.lookup:
-                    model_id: ee320e2b-ccda-47ed
+                    model_id: {dev_embedding_lookup_model}
                     settings:
                         variant: embedding
                 """,
@@ -1216,7 +1247,7 @@ class TestTrainLookup:
                 })
             )
 
-    def test_semantic_lookup_with_embeddings_columns_no_error(self):
+    def test_semantic_lookup_with_embeddings_columns_no_error(self, dev_embedding_lookup_model):
         """
         Test training a semantic lookup with variant: embedding and embeddings_columns, expecting no error
         """
@@ -1225,10 +1256,10 @@ class TestTrainLookup:
                 'Description': ['Movie 1', 'Movie 2', 'Movie 3']
         })
         result = wrangles.recipe.run(
-                """
+                f"""
                 write:
                     - train.lookup:
-                            model_id: ee320e2b-ccda-47ed
+                            model_id: {dev_embedding_lookup_model}
                             variant: embedding
                             settings:
                                 embeddings_columns:
@@ -1241,7 +1272,7 @@ class TestTrainLookup:
         assert 'Interstellar' in result.values
         assert 'Value' in result.columns and 'Description' in result.columns
 
-    def test_upsert_mismatched_columns_existing_model(self):
+    def test_upsert_mismatched_columns_existing_model(self, dev_single_lookup_model):
         """
         UPSERT should fail when new data includes columns not present
         in the existing model schema.
@@ -1250,17 +1281,17 @@ class TestTrainLookup:
             'Key': ['Rachel'],
             'Other': ['Blade Runner']
         })
-        recipe = """
+        recipe = f"""
         write:
           - train.lookup:
-              model_id: b2cd1a8a-4d99-4be1
+              model_id: {dev_single_lookup_model}
               action: UPSERT
               variant: key
         """
         with pytest.raises(ValueError, match="The following columns are not present in the existing model: Other"):
             wrangles.recipe.run(recipe, dataframe=df)
 
-    def test_upsert_missing_key_for_key_variant(self):
+    def test_upsert_missing_key_for_key_variant(self, dev_single_lookup_model):
         """
         UPSERT should require 'Key' column for key variant when updating
         an existing model.
@@ -1268,25 +1299,25 @@ class TestTrainLookup:
         df = pd.DataFrame({
             'Value': ['Blade Runner']
         })
-        recipe = """
+        recipe = f"""
         write:
           - train.lookup:
-              model_id: b2cd1a8a-4d99-4be1
+              model_id: {dev_single_lookup_model}
               action: UPSERT
               variant: key
         """
         with pytest.raises(ValueError, match="'Key' column must be provided for 'key' variant"):
             wrangles.recipe.run(recipe, dataframe=df)
 
-    def test_lookup_update_semantic_allows_no_key(self):
+    def test_lookup_update_semantic_allows_no_key(self, dev_semantic_lookup_model):
         """
         Updating a semantic lookup model should not require a 'Key' column.
         This verifies the `UPDATE` action succeeds for semantic variants.
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.lookup:
-            model_id: 89637e77-7214-49a0
+            model_id: {dev_semantic_lookup_model}
             action: UPDATE
             variant: semantic
         """
@@ -1298,14 +1329,14 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match="UPDATE requires 'Key' or 'MatchingColumns' for non-key variants"):
             wrangles.recipe.run(recipe, dataframe=data)
 
-    def test_lookup_update_key_variant_requires_key(self):
+    def test_lookup_update_key_variant_requires_key(self, dev_lookup_model):
         """
         Updating a key-based lookup model should require a 'Key' column in both DataFrames.
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.lookup:
-            model_id: 3c8f6707-2de4-4be3
+            model_id: {dev_lookup_model}
             action: UPDATE
             variant: key
         """
@@ -1316,15 +1347,15 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match="Lookup: The following columns are not present in the existing model: NotKey"):
             wrangles.recipe.run(recipe, dataframe=data)
 
-    def test_lookup_matchingcolumns_missing_raises(self):
+    def test_lookup_matchingcolumns_missing_raises(self, dev_lookup_model):
         """
         If MatchingColumns contains column names not present in the input DataFrame,
         the connector should raise a ValueError before persisting or training.
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.lookup:
-            model_id: 3c8f6707-2de4-4be3
+            model_id: {dev_lookup_model}
             settings:
               MatchingColumns:
                 - Not City
@@ -1358,15 +1389,15 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match="Lookup: The following MatchingColumns are not present in the provided data: Not City, Not Country"):
             wrangles.recipe.run(recipe, dataframe=data)
 
-    def test_lookup_matchingcolumns_missing_raises_insert_existing_model(self):
+    def test_lookup_matchingcolumns_missing_raises_insert_existing_model(self, dev_lookup_model):
         """
         INSERT into an existing model should validate MatchingColumns and raise
         if they are not present.
         """
-        recipe = """
+        recipe = f"""
         write:
         - train.lookup:
-            model_id: 3c8f6707-2de4-4be3
+            model_id: {dev_lookup_model}
             action: INSERT
             variant: key
             settings:
@@ -1382,14 +1413,14 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match=r"The following MatchingColumns are not present in the provided data: Not City"):
             wrangles.recipe.run(recipe, dataframe=data)
 
-    def test_overwrite_matchingcolumns_missing(self):
+    def test_overwrite_matchingcolumns_missing(self, dev_city_country_model):
         """
         OVERWRITE should raise ValueError if MatchingColumns are missing in the data
         """
-        recipe = """
+        recipe = f"""
         write:
             - train.lookup:
-                    model_id: 083ed6fe-a073-4b1a
+                    model_id: {dev_city_country_model}
                     action: OVERWRITE
                     settings:
                         MatchingColumns:
@@ -1410,7 +1441,7 @@ class TestTrainLookup:
         recipe = """
         write:
             - train.lookup:
-                    name: 083ed6fe-a073-4b1a
+                    name: Invalid matching columns
                     action: UPSERT
                     settings:
                         MatchingColumns:
@@ -1424,14 +1455,14 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match=r"MatchingColumns are not present in the provided data: NotKey, NotValue"):
                 wrangles.recipe.run(recipe, dataframe=data)
 
-    def test_upsert_existing_matchingcolumns_missing(self):
+    def test_upsert_existing_matchingcolumns_missing(self, dev_city_country_model):
         """
         UPSERT (existing model, after merge) should raise ValueError if MatchingColumns are missing in the merged data
         """
-        recipe = """
+        recipe = f"""
         write:
             - train.lookup:
-                    model_id: 083ed6fe-a073-4b1a
+                    model_id: {dev_city_country_model}
                     action: UPSERT
                     settings:
                         MatchingColumns:
@@ -1446,14 +1477,14 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match=r".*MatchingColumns missing. In existing: \['NotKey', 'NotValue'\]. In new data: \['NotKey', 'NotValue'\]"):
                 wrangles.recipe.run(recipe, dataframe=data)
 
-    def test_insert_matchingcolumns_missing(self):
+    def test_insert_matchingcolumns_missing(self, dev_city_country_model):
         """
         INSERT should raise ValueError if MatchingColumns are missing in the merged data
         """
-        recipe = """
+        recipe = f"""
         write:
             - train.lookup:
-                    model_id: 083ed6fe-a073-4b1a
+                    model_id: {dev_city_country_model}
                     action: INSERT
                     settings:
                         MatchingColumns:
@@ -1468,14 +1499,14 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match=r".*MatchingColumns missing. In existing: \['NotKey', 'NotValue'\]. In new data: \['NotKey', 'NotValue'\]"):
                 wrangles.recipe.run(recipe, dataframe=data)
     
-    def test_lookup_matchingcolumns_string_not_list(self):
+    def test_lookup_matchingcolumns_string_not_list(self, dev_lookup_model):
         """
         MatchingColumns as a string (not a list) should be accepted and validated.
         """
-        recipe = """
+        recipe = f"""
         write:
             - train.lookup:
-                model_id: 3c8f6707-2de4-4be3
+                model_id: {dev_lookup_model}
                 settings:
                     MatchingColumns: Not City
         """
@@ -1486,7 +1517,7 @@ class TestTrainLookup:
         with pytest.raises(ValueError, match="MatchingColumns.*Not City"):
             wrangles.recipe.run(recipe, dataframe=data)
 
-    def test_lookup_update_matchingcolumns_string(self, caplog):
+    def test_lookup_update_matchingcolumns_string(self, caplog, dev_city_lookup_model):
         """
         Test UPDATE with simple MatchingColumns as a string
         """
@@ -1501,10 +1532,10 @@ class TestTrainLookup:
         })
         # With variant specified
         wrangles.recipe.run(
-            '''
+            f'''
             write:
                 - train.lookup:
-                        model_id: 4202c974-430a-46b9
+                        model_id: {dev_city_lookup_model}
                         action: update
                         variant: semantic
                         settings:
@@ -1517,7 +1548,7 @@ class TestTrainLookup:
         assert any("Lookup UPDATE: 1 rows updated. Total rows:" in msg for msg in messages), "Log should mention rows updated (variant specified)"
 
 
-    def test_lookup_update_multiple_matchingcolumns_list(self, caplog):
+    def test_lookup_update_multiple_matchingcolumns_list(self, caplog, dev_city_lookup_model):
         """
         Test UPDATE with multiple MatchingColumns as a list
         """
@@ -1532,10 +1563,10 @@ class TestTrainLookup:
         })
         # With variant specified
         wrangles.recipe.run(
-            '''
+            f'''
             write:
                 - train.lookup:
-                        model_id: 4202c974-430a-46b9
+                        model_id: {dev_city_lookup_model}
                         action: update
                         variant: semantic
                         settings:
@@ -1550,7 +1581,7 @@ class TestTrainLookup:
         assert any("Lookup UPDATE: 1 rows updated. Total rows:" in msg for msg in messages), "Log should mention rows updated (variant specified)"
 
 
-    def test_lookup_insert_matchingcolumns_single(self, caplog):
+    def test_lookup_insert_matchingcolumns_single(self, caplog, dev_city_lookup_model):
         """
         Test INSERT with multiple MatchingColumns as a string
         """
@@ -1565,10 +1596,10 @@ class TestTrainLookup:
         })
         # With variant specified
         wrangles.recipe.run(
-            '''
+            f'''
             write:
                 - train.lookup:
-                        model_id: 4202c974-430a-46b9
+                        model_id: {dev_city_lookup_model}
                         action: insert
                         settings:
                             MatchingColumns: City
@@ -1580,7 +1611,7 @@ class TestTrainLookup:
         assert any("Lookup INSERT: 1 rows inserted. Total rows:" in msg for msg in messages), "Log should mention rows inserted (variant specified)"
 
 
-    def test_lookup_insert_matchingcolumns_list(self, caplog):
+    def test_lookup_insert_matchingcolumns_list(self, caplog, dev_city_lookup_model):
         """
         Test INSERT with multiple MatchingColumns as a list
         """
@@ -1595,10 +1626,10 @@ class TestTrainLookup:
         })
         # With variant specified
         wrangles.recipe.run(
-            '''
+            f'''
             write:
                 - train.lookup:
-                        model_id: 4202c974-430a-46b9
+                        model_id: {dev_city_lookup_model}
                         action: insert
                         variant: semantic
                         settings:
@@ -1611,7 +1642,7 @@ class TestTrainLookup:
         messages = [record.message for record in caplog.records if record.levelname == "INFO"]
         assert any("Lookup INSERT: 1 rows inserted. Total rows:" in msg for msg in messages), "Log should mention rows inserted (variant specified)"
 
-    def test_lookup_upsert_matchingcolumns_single(self, caplog):
+    def test_lookup_upsert_matchingcolumns_single(self, caplog, dev_city_lookup_model):
         """
         Test UPSERT with single MatchingColumns as a string
         """
@@ -1626,10 +1657,10 @@ class TestTrainLookup:
         })
         # With variant specified
         wrangles.recipe.run(
-            '''
+            f'''
             write:
                 - train.lookup:
-                        model_id: 4202c974-430a-46b9
+                        model_id: {dev_city_lookup_model}
                         action: upsert
                         settings:
                             MatchingColumns: City
@@ -1640,7 +1671,7 @@ class TestTrainLookup:
         messages = [record.message for record in caplog.records if record.levelname == "INFO"]
         assert any("Lookup UPSERT: 1 rows inserted, 1 rows updated. Total rows:" in msg for msg in messages), "Log should mention rows inserted (variant specified)"
 
-    def test_lookup_upsert_matchingcolumns_list(self, caplog):
+    def test_lookup_upsert_matchingcolumns_list(self, caplog, dev_city_lookup_model):
         """
         Test UPSERT with multiple MatchingColumns as a list
         """
@@ -1655,10 +1686,10 @@ class TestTrainLookup:
         })
         # With variant specified
         wrangles.recipe.run(
-            '''
+            f'''
             write:
                 - train.lookup:
-                        model_id: 4202c974-430a-46b9
+                        model_id: {dev_city_lookup_model}
                         action: upsert
                         variant: semantic
                         settings:
@@ -1672,14 +1703,14 @@ class TestTrainLookup:
         messages = [record.message for record in caplog.records if record.levelname == "INFO"]
         assert any("Lookup UPSERT: 1 rows inserted, 2 rows updated. Total rows:" in msg for msg in messages), "Log should mention rows inserted (variant specified)"
 
-    def test_insert_key_only(self, caplog):
+    def test_insert_key_only(self, caplog, dev_key_city_model, dev_model_ready):
         """
         Test INSERT with only a Key column and no MatchingColumns/settings.
         """
-        recipe = """
+        recipe = f"""
         write:
             - train.lookup:
-                model_id: 12b7ac66-7418-45b5
+                model_id: {dev_key_city_model}
                 action: INSERT
                 variant: key
         """
@@ -1689,11 +1720,13 @@ class TestTrainLookup:
         })
         wrangles.recipe.run(recipe, dataframe=data)
 
-        recipe = """
+        recipe = f"""
         read:
             - train.lookup:
-                model_id: 12b7ac66-7418-45b5
+                model_id: {dev_key_city_model}
         """
+        dev_model_ready(dev_key_city_model, matches=lambda content: (
+            ["Rachel", "Toronto"] in content["Data"] and ["Dolores", "Canada"] in content["Data"]))
         df = wrangles.recipe.run(recipe)
         assert 'Rachel' in df['Key'].values
         assert 'Dolores' in df['Key'].values
@@ -1701,14 +1734,14 @@ class TestTrainLookup:
         assert 'Canada' in df['City'].values
         
 
-    def test_update_key_only(self):
+    def test_update_key_only(self, dev_key_city_model, dev_model_ready):
         """
         Test UPDATE with only a Key column and no MatchingColumns/settings.
         """
-        recipe = """
+        recipe = f"""
         write:
             - train.lookup:
-                model_id: 12b7ac66-7418-45b5
+                model_id: {dev_key_city_model}
                 action: UPDATE
         """
         data = pd.DataFrame({
@@ -1717,23 +1750,25 @@ class TestTrainLookup:
         })
         wrangles.recipe.run(recipe, dataframe=data)
 
-        recipe = """
+        recipe = f"""
         read:
             - train.lookup:
-                model_id: 12b7ac66-7418-45b5
+                model_id: {dev_key_city_model}
         """
+        dev_model_ready(dev_key_city_model, matches=lambda content:
+                        ["Alice", "London Updated"] in content["Data"])
         df = wrangles.recipe.run(recipe)
 
         assert 'London Updated' in df['City'].values
 
-    def test_upsert_key_only(self):
+    def test_upsert_key_only(self, dev_key_city_model):
         """
         Test UPSERT with only a Key column and no MatchingColumns/settings.
         """
-        recipe = """
+        recipe = f"""
         write:
             - train.lookup:
-                model_id: 12b7ac66-7418-45b5
+                model_id: {dev_key_city_model}
                 action: UPSERT
                 variant: key
         """
@@ -1803,12 +1838,14 @@ class TestTrainLookup:
             return_value={"variant": "key"}
         )
 
+        mocker.patch("wrangles.connectors.train._model", return_value={"variant": "key"})
+
         # Test each action that performs the column-alignment check
         for action in ("insert", "upsert", "update"):
             recipe = f"""
                 write:
                     - train.lookup:
-                        model_id: bc3ee6a0-e104-4700
+                        model_id: 00000000-0000-0000
                         action: {action}
                         variant: key
 
@@ -1817,6 +1854,8 @@ class TestTrainLookup:
                 wrangles.recipe.run(recipe, dataframe=df)
     
             
+@pytest.mark.skip(reason="requires a dev inference service for dev-created models")
+@pytest.mark.usefixtures("dev_model_api")
 def test_lookup_name_creates_working_model(caplog):
     """
     A model trained via 'name' must work immediately for inference. Bug #972:
@@ -1862,11 +1901,12 @@ def test_lookup_name_creates_working_model(caplog):
         if new_model_id:
             _delete_model(new_model_id)
 
-def test_lookup_write_logs_new_model_id(caplog):
+def test_lookup_write_logs_new_model_id(caplog, dev_model_api):
     """
     Integration test for lookup model creation logging
     """
     caplog.set_level(logging.INFO)
+    model_name = f"Pytest Lookup {uuid.uuid4().hex[:8]}"
     df = pd.DataFrame({
         'Key': ['apple', 'banana'],
         'Value': ['fruit', 'fruit']
@@ -1874,10 +1914,10 @@ def test_lookup_write_logs_new_model_id(caplog):
 
     try:
         wrangles.recipe.run(
-            """
+            f"""
             write:
               - train.lookup:
-                  name: Test Lookup Model Integration
+                  name: {model_name}
                   variant: key
             """,
             dataframe=df
@@ -1895,32 +1935,32 @@ def test_lookup_write_logs_new_model_id(caplog):
 #
 # Standardize
 #
-def test_standardize_read_1():
+def test_standardize_read_1(dev_standardize_model):
     """
     
     """
     df = wrangles.recipe.run(
-        """
+        f"""
         read:
         - train.standardize:
-            model_id: fc7d46e3-057f-47bd
+            model_id: {dev_standardize_model}
         """
     )
     assert len(df) == 2
     
-def test_standardize_write_1():
+def test_standardize_write_1(dev_standardize_model):
     """
     
     """
     df = wrangles.recipe.run(
-        """
+        f"""
         write:
         - train.standardize:
             columns:
                 - Find
                 - Replace
                 - Notes
-            model_id: fc7d46e3-057f-47bd
+            model_id: {dev_standardize_model}
         """,
         dataframe=pd.DataFrame({
             'Find': ['ASAP', 'ETA'],
@@ -1976,7 +2016,7 @@ def test_standardize_write_2():
                   - Find2
                   - Replace2
                   - Notes2
-                model_id: fc7d46e3-057f-47bd
+                model_id: 00000000-0000-0000
             """,
             dataframe=pd.DataFrame({
         'Find2': ['ASAP', 'ETA'],
@@ -2006,6 +2046,8 @@ def test_standardize_error():
             })
         )
 
+@pytest.mark.skip(reason="requires a dev inference service for dev-created models")
+@pytest.mark.usefixtures("dev_model_api")
 def test_standardize_name_creates_working_model(caplog):
     """
     A model trained via 'name' must work immediately for inference. Bug #972:
@@ -2054,11 +2096,12 @@ def test_standardize_name_creates_working_model(caplog):
         if new_model_id:
             _delete_model(new_model_id)
 
-def test_standardize_write_logs_new_model_id(caplog):
+def test_standardize_write_logs_new_model_id(caplog, dev_model_api):
     """
     Integration test for standardize model creation logging
     """
     caplog.set_level(logging.INFO)
+    model_name = f"Pytest Standardize {uuid.uuid4().hex[:8]}"
     df = pd.DataFrame({
         'Find': ['ASAP', 'ETA'],
         'Replace': ['As Soon As Possible', 'Estimated Time of Arrival'],
@@ -2067,10 +2110,10 @@ def test_standardize_write_logs_new_model_id(caplog):
 
     try:
         wrangles.recipe.run(
-            """
+            f"""
             write:
               - train.standardize:
-                  name: Test Standardize Model Integration
+                  name: {model_name}
             """,
             dataframe=df
         )
@@ -2088,41 +2131,41 @@ class TestTrainMetaData:
     """
     All tests for reading and writing Wrangle metadata
     """
-    def setup_method(self):
-        wrangles.recipe.run(
-            """
-            write:
-              - train.meta_data:
-                  model_id: 41789e35-eada-4239
-            """,
-            dataframe=pd.DataFrame([{"name": "meta-data-demo-bd0238a3"}])
-        )
 
-    def test_meta_data_read(self):
+    def test_meta_data_write_roundtrip(self, dev_lookup_model):
+        wrangles.recipe.run(
+            {"write": [{"train.meta_data": {"model_id": dev_lookup_model}}]},
+            dataframe=pd.DataFrame([{"name": "Updated temporary model", "batch_size": 1000}]),
+        )
+        metadata = wrangles.data.model(dev_lookup_model)
+        assert metadata["name"] == "Updated temporary model"
+        assert metadata["batch_size"] == 1000
+
+    def test_meta_data_read(self, dev_lookup_model):
         """
         Read metadata for a model
         """
         df = wrangles.recipe.run(
-            """
+            f"""
             read:
               - train.meta_data:
-                  model_id: 41789e35-eada-4239
+                  model_id: {dev_lookup_model}
             """
         )
 
-        assert df.iloc[0]["name"] == "meta-data-demo-bd0238a3"
+        assert df.iloc[0]["name"].startswith("Pytest lookup ")
         assert df.iloc[0]["variant"] == "key"
         assert df.iloc[0]["purpose"] == "lookup"
 
-    def test_meta_data_read_all_fields(self):
+    def test_meta_data_read_all_fields(self, dev_lookup_model):
         """
         Read metadata returns all fields from the API response as columns
         """
         df = wrangles.recipe.run(
-            """
+            f"""
             read:
               - train.meta_data:
-                  model_id: 41789e35-eada-4239
+                  model_id: {dev_lookup_model}
             """
         )
         assert all(col in df.columns for col in [
@@ -2140,7 +2183,7 @@ class TestTrainMetaData:
             """
             write:
               - train.meta_data:
-                  model_id: 41789e35-eada-4239
+                  model_id: 00000000-0000-0000
             """,
             dataframe=pd.DataFrame([{"name": "Updated Name", "batch_size": 1000}])
         )
@@ -2156,7 +2199,7 @@ class TestTrainMetaData:
             """
             write:
               - train.meta_data:
-                  model_id: 41789e35-eada-4239
+                  model_id: 00000000-0000-0000
             """,
             dataframe=pd.DataFrame([{"name": "My Model", "batch_size": np.nan}])
         )
@@ -2171,7 +2214,7 @@ class TestTrainMetaData:
             """
             write:
               - train.meta_data:
-                  model_id: 41789e35-eada-4239
+                  model_id: 00000000-0000-0000
             """,
             dataframe=pd.DataFrame([{"name": "New Name", "batch_size": 500}])
         )
@@ -2188,7 +2231,7 @@ class TestTrainMetaData:
                 """
                 write:
                   - train.meta_data:
-                      model_id: 41789e35-eada-4239
+                      model_id: 00000000-0000-0000
                 """,
                 dataframe=pd.DataFrame([{"name": "Valid Name", "purpose": "should not be allowed"}])
             )
@@ -2202,7 +2245,7 @@ class TestTrainMetaData:
                 """
                 write:
                   - train.meta_data:
-                      model_id: 41789e35-eada-4239
+                      model_id: 00000000-0000-0000
                 """,
                 dataframe=pd.DataFrame([{"batch_size": "one thousand"}])
             )
@@ -2216,7 +2259,7 @@ class TestTrainMetaData:
                 """
                 write:
                   - train.meta_data:
-                      model_id: 41789e35-eada-4239
+                      model_id: 00000000-0000-0000
                 """,
                 dataframe=pd.DataFrame([{"tags": "not-a-list"}])
             )
@@ -2230,7 +2273,7 @@ class TestTrainMetaData:
                 """
                 write:
                   - train.meta_data:
-                      model_id: 41789e35-eada-4239
+                      model_id: 00000000-0000-0000
                 """,
                 dataframe=pd.DataFrame([{"settings": "not-a-dict"}])
             )
