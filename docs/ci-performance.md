@@ -1,8 +1,9 @@
 # CI performance rollout (#1300)
 
-The workflow keeps all six OS/Python jobs. PRs targeting main run the explicitly marked live
-AI cases once on Ubuntu 3.13; pushes retain these cases in every combination.
-All other test selections are unchanged.
+PRs targeting `main` run on Ubuntu and Windows with Python 3.13 and 3.14.
+Ubuntu 3.13 runs all tests, including the live AI cases below and the
+[three live model tests](live-model-ci.md). Pushes to `main` run the full
+suite on all four combinations.
 
 ## Scheduling and installation
 
@@ -32,7 +33,7 @@ cache. Record run URL, runner/Python combination, cache hit, total wall time,
 dependency installation, pytest duration, image build/smoke duration, and result.
 Compare equivalent event types, test selections, and runner combinations. Use
 GitHub Actions timings for wall time; do not add parallel job durations together.
-Confirm that all six combinations pass, including the Windows 3.14 wheel install
+Confirm that all four combinations pass, including the Windows 3.14 wheel install
 and the Python 3.13 process-pool checks. Confirm that `build` is still required
 by the repository ruleset; this change does not alter repository settings.
 
@@ -48,16 +49,13 @@ The memory-test sleep removal can be evaluated independently.
 
 ## AI test selection in PRs
 
-`live_ai` is registered in setup.cfg and applied to individual test methods,
-not entire mixed files/classes. The pytest matrix passes `-m "not live_ai"`
-only for PRs targeting main, on combinations other than Ubuntu 3.13. PRs
-targeting dev retain all tests on their existing Ubuntu 3.11 job, so they do not
-lose live AI coverage. Push jobs and container tests have no AI filter. Ordinary local pytest runs are also unchanged.
+`live_ai` marks individual methods in the list below. On PRs to `main`, the
+three jobs other than Ubuntu 3.13 use `-m "not live_ai and not live_model"`.
+PRs to `dev` keep their full Ubuntu 3.13 selection. Push jobs, container
+tests and ordinary local runs have no marker filter.
 
-The following 24 real provider/schema-service methods run once per PR.
-Each runs once instead of six times, removing 120 repeated PR executions. On the other
-five PR combinations, their coverage is deferred until a push to main (or dev,
-with that branch's existing matrix). Ubuntu 3.13 still runs all of them in PRs:
+Running each of the following 24 tests once per PR to `main` saves 72
+repeated executions across the three filtered jobs.
 
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai`
 - `tests/recipes/wrangles/test_extract.py::TestExtractAI::test_ai_array_item_type_specified`
