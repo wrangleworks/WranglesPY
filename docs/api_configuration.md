@@ -96,6 +96,10 @@ The field records policy. The inventory records the observed deployment and any 
 [postgres-secrets]: https://github.com/wrangleworks/API-Core/blob/aa9ef4dded740cc30c4c4bfb4c7b6ef6ee543460/src/db/wrangles.py#L1557-L1608
 [test-key-migration]: https://github.com/wrangleworks/WranglesPY/issues/1301
 
+The [OpenAI test credential runbook](openai-test-credentials.md) describes the
+OIDC reader role, Secrets Manager format, workflow wiring and rollout evidence
+required for the WranglesPY migration.
+
 ### Backend Actions and Fixed Key IDs
 
 The packaged XL ExAPI Catalog exposes the lookup trainer and Notes Writer selections in the table above. Lookup-DIY builds the index. For `notes.actions.summarize`, the public tuning field is `reasoning`. The choice’s `defaults.reasoning.effort` supplies the value checked by the resolver. XL submits the Notes request to API-Core. The saved Notes Writer still needs to adopt that selection. [Notes Writer adoption](https://github.com/wrangleworks/WranglesPY/issues/1206)
