@@ -8,7 +8,7 @@ from . import auth as _auth
 from . import utils as _utils
 
 
-def batch_api_calls(url, params, input_list, batch_size):
+def batch_api_calls(url, params, input_list, batch_size, *, body_params=None):
     """
     Batch API calls into multiple of set batch size
     """
@@ -25,13 +25,15 @@ def batch_api_calls(url, params, input_list, batch_size):
         batch_num = i // batch_size + 1
         _logging.debug(f": Processing batch {batch_num} of {total_batches}")
         headers = {'Authorization': f'Bearer {_auth.get_access_token()}'}
+        batch = input_list[i:i + batch_size]
+        body = {**body_params, "input": batch} if body_params else batch
         response = _utils.request_retries(
                     request_type='POST',
                     url=url,
                     **{
                         'params': params,
                         'headers': headers,
-                        'json': input_list[i:i + batch_size]
+                        'json': body
                     }
                 )
         
