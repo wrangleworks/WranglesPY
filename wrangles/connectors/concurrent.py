@@ -10,13 +10,22 @@ import multiprocessing as _multiprocessing
 import types as _types
 from typing import Union as _Union
 
+from ..api_config.resolver import _current_caller, _set_caller
+
 
 _schema = {}
 
 
 def _create_executor(max_workers, use_multiprocessing):
+    # Each pool belongs to one recipe or connector invocation. Its workers
+    # receive the originating caller before they start any nested work.
+    worker_options = {
+        "max_workers": max_workers,
+        "initializer": _set_caller,
+        "initargs": (_current_caller(),),
+    }
     if not use_multiprocessing:
-        return _futures.ThreadPoolExecutor(max_workers=max_workers)
+        return _futures.ThreadPoolExecutor(**worker_options)
 
     methods = _multiprocessing.get_all_start_methods()
     method = _multiprocessing.get_start_method(allow_none=True) or methods[0]
@@ -25,7 +34,7 @@ def _create_executor(max_workers, use_multiprocessing):
     if method == "fork":
         method = "forkserver" if "forkserver" in methods else "spawn"
     return _futures.ProcessPoolExecutor(
-        max_workers=max_workers, mp_context=_multiprocessing.get_context(method),
+        mp_context=_multiprocessing.get_context(method), **worker_options,
     )
 
 

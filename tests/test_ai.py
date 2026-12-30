@@ -434,6 +434,7 @@ def test_config_resolves_once_with_explicit_zero_and_false_overrides(transport, 
     config = ai_config.load()
     config["operations"]["ai.true_false"]["defaults"].update(default_concurrency=2, request_timeout_seconds=7.5, retries=3)
     config["providers"]["typesafe"]["apis"]["systemone"]["endpoint"] = "https://typesafe.example/evaluate"
+    config["providers"]["typesafe"]["models"]["custom-jev"] = {**config["providers"]["typesafe"]["models"]["jev-1.13.0"], "default_for": []}
     save_config(config, monkeypatch, tmp_path)
     original = ai_config.resolve
     resolutions = []
@@ -490,7 +491,7 @@ def test_openrouter_uses_its_own_environment_key_and_explicit_override(transport
 
 def test_composite_aliases_share_registry_selection_runtime_defaults_and_cache(transport, monkeypatch, tmp_path):
     config = ai_config.load()
-    config["providers"]["typesafe"]["models"]["team-jev"] = {"status": "active", "apis": ["systemone"]}
+    config["providers"]["typesafe"]["models"]["team-jev"] = {"date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active", "apis": ["systemone"]}
     selected = config["callers"]["wranglespy"]["operations"]["ai.decisions"]["actions"]["run"]["default_selection"]
     selected["model"] = "team-jev"
     defaults = config["operations"]["ai.decisions"]["actions"]["run"]["defaults"]
@@ -521,6 +522,9 @@ def test_cache_identity_separates_providers_even_with_same_endpoint_model_and_ke
     endpoint = "https://shared.example/systemone"
     for provider, api in (("typesafe", "systemone"), ("openrouter", "decisions")):
         config["providers"][provider]["apis"][api]["endpoint"] = endpoint
+        config["providers"][provider].setdefault("models", {})["shared-model"] = {
+            "apis": [api], "status": "active", "date_added": "2026_12_01", "date_updated": "2026_12_02",
+        }
     save_config(config, monkeypatch, tmp_path)
     for provider in ("typesafe", "openrouter", "typesafe", "openrouter"):
         ai.true_false("state", NOUL, provider=provider, model="shared-model",
@@ -577,6 +581,9 @@ def test_invalid_cache_environment_value_is_not_exposed_in_traceback(transport, 
 
 
 def test_cache_identity_includes_key_model_endpoint_state_and_questions(transport, monkeypatch, tmp_path):
+    config = ai_config.load()
+    config["providers"]["typesafe"]["models"]["other-model"] = {**config["providers"]["typesafe"]["models"]["jev-1.13.0"], "default_for": []}
+    save_config(config, monkeypatch, tmp_path)
     ai.true_false("a", NOUL, api_key="key-a", cache=True)
     ai.true_false("b", NOUL, api_key="key-a", cache=True)
     ai.true_false("a", NOUL, api_key="key-b", cache=True)

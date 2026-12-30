@@ -376,6 +376,7 @@ def retrieve_link_content(
           - low
           - medium
           - high
+          - xhigh
         description: Gemini thinking level. Defaults to the configured value, packaged as minimal. Supported levels depend on the selected model.
       request_timeout_seconds:
         type: number

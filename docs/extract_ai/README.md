@@ -46,10 +46,9 @@ The XL batch size therefore controls the maximum rows entering one Lambda
 invocation. It does not create an additional OpenAI request batch and does not
 replace the `threads`, `timeout`, or `retries` settings.
 
-## Current defaults
+## Current Defaults
 
-The packaged defaults are defined in
-[`../../wrangles/ai_defaults.yml`](../../wrangles/ai_defaults.yml):
+The External API Registry (ExAPI Registry) defines the packaged defaults. [Registry YAML](../../external_api_config/external_api_registry.yml)
 
 | Setting | Default | Scope |
 | --- | ---: | --- |
@@ -60,7 +59,7 @@ The packaged defaults are defined in
 | Local result-cache TTL | 3,600 seconds | Lifetime within one warm Python/Lambda process |
 
 Recipes and direct Python calls can override the first four settings for one
-call. A deployment can select a complete v4 External API Registry (ExAPI Registry) by
+call. A deployment can select a complete v5 ExAPI Registry by
 setting `WRANGLES_AI_CONFIG`.
 
 Use `store: false` to opt out of Responses storage for a call. This setting is

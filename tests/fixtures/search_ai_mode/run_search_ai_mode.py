@@ -20,7 +20,7 @@ FIXTURE_DIRECTORY = Path(__file__).resolve().parent
 REPOSITORY = FIXTURE_DIRECTORY.parents[2]
 RECIPE_FILE = FIXTURE_DIRECTORY / "search_ai_mode_test.recipe"
 REPLAY_FILE = None  # A prior JSON snapshot; relative paths start at REPOSITORY.
-OUTPUT_DIRECTORY = REPOSITORY / ".data"
+OUTPUT_DIRECTORY = REPOSITORY / ".data/ai_mode_tests"
 WRITE_OUTPUTS = True  # Unique Excel/JSON filenames preserve earlier trial evidence.
 PRETTY_PRINT = False
 NROWS = None  # None = all input rows; 1 = a one-row trial.
@@ -31,7 +31,7 @@ LANGUAGE = None  # SerpAPI hl, e.g. "en".
 EXTRACT_ENABLED = True
 EXTRACT_MODEL = None  # None selects the configured test role for extraction.
 EXTRACT_REASONING = {"effort": "low"}  # Source/offer matching benefits from reasoning.
-EXTRACT_THREADS = 1
+EXTRACT_THREADS = 5
 EXTRACT_TIMEOUT = 60
 EXTRACT_RETRIES = 0  # One attempt per row; no automatic retries.
 DESCRIPTION_HEADING = "Product Description"
@@ -114,9 +114,9 @@ def prepare_search_extraction(df, input, metadata, enabled=True):
     # Stable output columns also cover skipped rows and reset replayed results.
     for column, default in {
         "Product Description": "", "Match Confidence": "Uncertain",
-        "Specifications": [], "references": [], "Pricing": [],
+        "Specifications": [], "references": [], "Pricing": [], "Results Summary": {},
     }.items():
-        df[column] = [default.copy() if isinstance(default, list) else default for _ in range(len(df))]
+        df[column] = [default.copy() if isinstance(default, (list, dict)) else default for _ in range(len(df))]
     return df
 
 
@@ -193,7 +193,7 @@ def main():
         "JSON_OUTPUT_FILE": str(output_stem.with_suffix(".json")),
         "EXTRACT_ENABLED": EXTRACT_ENABLED,
         "EXTRACT_MODEL": (
-            EXTRACT_MODEL or wrangles.ai_config.resolve("extract.ai", role="test")["model"]
+            EXTRACT_MODEL or wrangles.ai_config.resolve("extract.ai")["model"]
         ) if EXTRACT_ENABLED else EXTRACT_MODEL,
         "EXTRACT_REASONING": EXTRACT_REASONING,
         "EXTRACT_THREADS": EXTRACT_THREADS,

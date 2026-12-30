@@ -28,6 +28,9 @@ PyJWT
 openpyxl>=3.1.0
 xlsxwriter
 
+# Parquet file support (file connector)
+pyarrow
+
 # Cloud & storage
 boto3
 
@@ -36,9 +39,6 @@ duckdb>=1.0.0
 
 # NoSQL
 pymongo
-
-# CRM
-simple-salesforce
 
 # Notifications
 apprise

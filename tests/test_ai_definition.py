@@ -132,7 +132,6 @@ def test_saved_and_recipe_definitions_compile_to_the_same_schema(caplog):
     with caplog.at_level(logging.WARNING, logger="wrangles.ai_definition"):
         from_saved = ai_definition.compile_definition(
             None,
-            model="fallback",
             messages="Prefer explicit evidence.",
             saved_model_content=saved,
             source="saved model abc",
@@ -188,6 +187,27 @@ def test_saved_general_instructions_precedence_and_clearing(settings, expected):
     assert compiled.messages == expected + ["Call-specific guidance."]
 
 
+@pytest.mark.parametrize("settings,expected", [
+    ({" GPT_Model Name ": "  Sol  "}, "Sol"),
+    ({"GPTModel": "one", "AIModel": "two", "model": "three", "GPTModelName": "four"}, "one"),
+    ({"GPTModel": " ", "AIModel": "two", "model": "three", "GPTModelName": "four"}, "two"),
+    ({"AIModel": None, "model": "three", "GPTModelName": "four"}, "three"),
+    ({"GPTModelName": " "}, None),
+])
+def test_saved_model_aliases_and_explicit_model(settings, expected):
+    saved = _saved_model(["Voltage"], settings=settings, columns=["Find"])
+    assert ai_definition.compile_definition(None, saved_model_content=saved).model == expected
+    assert ai_definition.compile_definition(None, model="override", saved_model_content=saved).model == "override"
+
+
+@pytest.mark.parametrize("key", ["GPTModelName", "ReasoningEffort"])
+@pytest.mark.parametrize("value", [False, 0, {}, ["low"]])
+def test_invalid_saved_settings_report_the_field(key, value):
+    saved = _saved_model(["Voltage"], settings={key: value}, columns=["Find"])
+    with pytest.raises(ValueError, match=rf"(?i)model_id.settings.{key}.*string"):
+        ai_definition.compile_definition(None, saved_model_content=saved)
+
+
 def test_saved_model_rejects_unknown_populated_columns():
     saved = _saved_model(
         ["Voltage", "Voltage", "string", "unexpected"],
@@ -203,18 +223,14 @@ def test_saved_model_rejects_unknown_populated_columns():
         )
 
 
-def test_saved_model_rejects_unsupported_reasoning_effort():
+def test_saved_model_accepts_extended_reasoning_effort():
     saved = _saved_model(
         ["Voltage", "Voltage", "number", "", "", "", "", ""],
         settings={"ReasoningEffort": "medium"},
     )
 
-    with pytest.raises(ValueError, match="ReasoningEffort.*none.*low"):
-        ai_definition.compile_definition(
-            None,
-            model="gpt-5.4-mini",
-            saved_model_content=saved,
-        )
+    compiled = ai_definition.compile_definition(None, saved_model_content=saved)
+    assert compiled.reasoning == {"effort": "medium"}
 
 
 def test_compiler_maps_safe_legacy_schema_forms_and_rejects_unsupported_ones(caplog):
@@ -1019,7 +1035,7 @@ def test_saved_model_without_inline_output_flows_through_yaml_recipe(monkeypatch
     saved = _saved_model(
         ["Color", "Named color", "string", "", "", "", "", ""],
         settings={
-            "GPTModel": "gpt-5-mini",
+            "GPTModel": "gpt-5.4-mini",
             setting_key: "Return the explicit color.",
         },
     )
@@ -1051,7 +1067,7 @@ def test_saved_model_without_inline_output_flows_through_yaml_recipe(monkeypatch
     )
 
     assert result["Color"].tolist() == ["yellow"]
-    assert calls[0]["model"] == "gpt-5-mini"
+    assert calls[0]["model"] == "gpt-5.4-mini"
     assert calls[0]["instructions"].count("Return the explicit color.") == 1
     assert calls[0]["instructions"].count("Use primary product evidence.") == 1
 

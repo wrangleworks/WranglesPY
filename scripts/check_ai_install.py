@@ -1,21 +1,29 @@
 """Smoke-test the installed AI and search packages with python -I scripts/check_ai_install.py."""
 
+import json
 import sys
 from importlib import import_module
 from importlib.metadata import distribution
-from importlib.resources import files
 from pathlib import Path
 
 import wrangles
 import wrangles.ai_cache as legacy_cache
 from wrangles import recipe_wrangles
 from wrangles.ai import cache
+from wrangles.api_config import load_snapshot
 
 
 def main():
-    installed_init = distribution("wrangles").locate_file("wrangles/__init__.py")
+    installed = distribution("wrangles")
+    installed_init = installed.locate_file("wrangles/__init__.py")
     assert Path(wrangles.__file__).resolve() == Path(installed_init).resolve()
-    assert files("wrangles").joinpath("ai_defaults.yml").is_file()
+    config_dir = installed.locate_file("external_api_config")
+    snapshot = load_snapshot(config_dir / "external_api_registry.yml")
+    assert snapshot.source == "packaged"
+    catalog = json.loads((config_dir / "external_api_catalog.json").read_bytes())
+    assert catalog["configuration"] == {"source": "packaged", "version": snapshot.version, "revision": snapshot.revision}
+    assert catalog["schema_version"] == snapshot.version
+    assert catalog["package_version"] == installed.version
     assert legacy_cache is cache
 
     frame = wrangles.DataFrame({"Text": []})
@@ -30,7 +38,7 @@ def main():
     assert list(result.columns) == ["Text", "Count"]
     assert result["Count"].dtype == "int64"
     assert "copilot" not in sys.modules
-    installed_search = distribution("wrangles").locate_file("wrangles/search/__init__.py")
+    installed_search = installed.locate_file("wrangles/search/__init__.py")
     assert Path(wrangles.search.__file__).resolve() == Path(installed_search).resolve()
     for old, new in (
         ("_ai_mode", "_ai_mode"),

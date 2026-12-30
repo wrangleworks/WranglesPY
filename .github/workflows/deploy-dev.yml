@@ -243,11 +243,20 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Patch version in setup.py
+      - name: Set the release candidate version in the package and External API Catalog
         run: |
           sed -i "s/^\(\s*version\s*=\s*\).*/\1'${RC_VERSION}',/" setup.py
-          echo "setup.py version line after patch:"
-          grep "version" setup.py
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("external_api_config/external_api_catalog.json")
+          catalog = json.loads(path.read_bytes())
+          catalog["package_version"] = os.environ["RC_VERSION"]
+          contents = json.dumps(catalog, indent=2, sort_keys=True, allow_nan=False) + "\n"
+          path.write_bytes(contents.encode("utf-8"))
+          PY
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v6

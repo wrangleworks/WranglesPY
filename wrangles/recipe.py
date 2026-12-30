@@ -383,6 +383,15 @@ def _wrap_and_raise(section: str, name: str, index: int, original_exception: Exc
     # Re-raise same exception type with enhanced message
     wrapped_exception = original_exception.__class__(enhanced)
     wrapped_exception._wrangles_error_wrapped = True
+    if section.upper() == 'WRANGLE':
+        # Keep diagnostic fields independent of the rendered exception text.
+        details = {'wrangle': name}
+        if line is not None:
+            details['recipe_line'] = line
+        column = getattr(original_exception, '_wrangles_missing_column', None)
+        if isinstance(column, str):
+            details.update(error_code='COLUMN_NOT_FOUND', column=column)
+        wrapped_exception.wrangles_error = details
     raise wrapped_exception.with_traceback(original_exception.__traceback__) from None
 
 
@@ -1333,6 +1342,11 @@ def run(
     Read, wrangle, then write your data.
 
     >>> wrangles.recipe.run('recipe.wrgl.yml')
+
+    When a wrangle fails, its exception can carry a 'wrangles_error' dictionary
+    with the wrangle and, when known, the 1-based recipe_line. Missing input
+    and rename columns add error_code='COLUMN_NOT_FOUND' and the column name
+    in 'column'. The exception class and human-readable message are unchanged.
     
     :param recipe: YAML recipe or path to a YAML file containing the recipe
     :param variables: (Optional) A dictionary of custom variables to override placeholders in the recipe. Variables can be indicated as ${MY_VARIABLE}. Variables can also be overwritten by Environment Variables.

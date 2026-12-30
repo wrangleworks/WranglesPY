@@ -10,9 +10,9 @@ with open('requirements.txt') as f:
 
 setup(
     name = 'wrangles',
-    packages = find_packages(include=('wrangles', 'wrangles.*')),
+    packages = [*find_packages(include=('wrangles', 'wrangles.*')), 'external_api_config'],
     package_data = {
-        'wrangles': ['ai_defaults.yml']
+        'external_api_config': ['external_api_registry.yml', 'external_api_catalog.json']
     },
     description = 'Wrangle your data into shape with AI',
     long_description = long_description,

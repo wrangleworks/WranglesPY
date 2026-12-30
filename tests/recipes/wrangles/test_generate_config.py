@@ -68,7 +68,7 @@ def test_generate_preserves_packaged_and_configured_model_reasoning(
 
 
 @pytest.mark.parametrize("via_recipe", [False, True])
-@pytest.mark.parametrize("explicit_model", [None, "explicit-model"])
+@pytest.mark.parametrize("explicit_model", [None, "gpt-6.2-astra"])
 @pytest.mark.parametrize("configured_model", [None, "configured-model"])
 def test_generate_ai_resolves_model_at_call_time(
     monkeypatch, tmp_path, via_recipe, explicit_model, configured_model
@@ -77,8 +77,8 @@ def test_generate_ai_resolves_model_at_call_time(
         override = tmp_path / "ai.yml"
         config = ai_config.load()
         models = config["providers"]["openai"]["models"]
-        models["gpt-6-luna"]["default_for"].remove("generate.ai")
-        models[configured_model] = {"status": "active", "default_for": ["generate.ai"]}
+        models["gpt-6.1-terra"]["default_for"].remove("generate.ai")
+        models[configured_model] = {"date_added": "2026_12_01", "date_updated": "2026_12_02", "status": "active", "default_for": ["generate.ai"]}
         override.write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.setenv("WRANGLES_AI_CONFIG", str(override))
     else:
@@ -113,7 +113,7 @@ def test_generate_ai_resolves_model_at_call_time(
             )
             assert result["length"] == "25mm"
         assert len(calls) == 1
-        assert calls[0]["model"] == (explicit_model or configured_model or "gpt-6-luna")
+        assert calls[0]["model"] == (explicit_model or configured_model or "gpt-6.1-terra")
         assert calls[0]["reasoning"] == {"effort": "low"}
     finally:
         ai_config.clear_cache()
@@ -184,8 +184,8 @@ def test_generate_uses_declared_reasoning_and_verbosity_enums(
 ):
     config, install = generate_config
     model = ai_config.resolve("generate.ai")["model"]
-    config["providers"]["openai"]["models"][model]["supported_values"].update({
-        "reasoning.effort": ["none", "low"], "text.verbosity": ["low"],
+    config["providers"]["openai"]["models"][model]["parameter_schema"]["properties"].update({
+        "reasoning": {"enum": ["none", "low"]}, "verbosity": {"enum": ["low"]},
     })
     install()
     with caplog.at_level(logging.WARNING):
@@ -204,13 +204,15 @@ def test_generate_uses_declared_reasoning_and_verbosity_enums(
 
 
 @pytest.mark.parametrize("via_recipe", [False, True])
-def test_generate_preserves_options_for_uncataloged_model(
-    generate_config, generation_calls, via_recipe
-):
-    _run_generate(via_recipe, model="custom-model", reasoning={"effort": "medium"}, text={"verbosity": "high"})
-    for payload, _ in generation_calls:
-        assert payload["reasoning"] == {"effort": "medium"}
-        assert payload["text"]["verbosity"] == "high"
+@pytest.mark.parametrize("settings,error", [
+    ({"model": "custom-model"}, "Unknown model 'custom-model'"),
+    ({"model": "gpt-4o"}, "gpt-4o is retired"),
+    ({"url": "https://api.openai.com/v1/chat/completions"}, "requires a Responses URL"),
+])
+def test_generate_rejects_unavailable_selection_before_transport(generate_config, generation_calls, via_recipe, settings, error):
+    with pytest.raises(ValueError, match=error):
+        _run_generate(via_recipe, **settings)
+    assert generation_calls == []
 
 
 @pytest.mark.parametrize("via_recipe", [False, True])

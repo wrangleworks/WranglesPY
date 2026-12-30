@@ -1,7 +1,8 @@
 # Wrangles
 
 Full documentation available at [wrangles.io](https://wrangles.io/python).
-For provider selection and configuration, see the [External API Registry and External API Catalog guide](docs/api_configuration.md).
+
+The **External API Registry** contains the provider choices and defaults. The **External API Catalog** shows the choices available to each caller. Both files live in the top-level `external_api_config/` directory. [Registry YAML](external_api_config/external_api_registry.yml) · [Catalog JSON](external_api_config/external_api_catalog.json) · [Regeneration instructions](docs/api_configuration.md#file-locations)
 
 ## Local AI agents and Skills (optional)
 
@@ -99,10 +100,13 @@ and maintain local Skill loading in [skills.py](wrangles/ai/agents/skills.py).
 
 ## Python support
 
-Wrangles supports Python 3.11, 3.12, 3.13, and 3.14. Pull requests targeting
-`main` and pushes to `main` run tests and package-install checks on Python 3.11,
-3.13, and 3.14 on Ubuntu and Windows. Tagged releases run tests on Python 3.13
-and 3.14 on Ubuntu and macOS, plus package-install checks on Ubuntu.
+Wrangles supports Python 3.11, 3.12, 3.13, and 3.14. The package minimum
+remains Python 3.11; retiring 3.11 from CI does not end package compatibility
+for Python 3.11 or 3.12. Pull requests targeting `main` and pushes to `main`
+run tests and package-install checks on Python 3.13 and 3.14 on Ubuntu and
+Windows. The smaller CI matrix and local-test configuration guard use Python
+3.13. Tagged releases run tests on Python 3.13 and 3.14 on Ubuntu and macOS,
+plus package-install checks on Ubuntu.
 
 Recipe workers use threads by default. See [Recipe multiprocessing and worker counts](docs/recipe_multiprocessing.md)
 for when to use processes, how to set the worker count, and how to run custom functions in workers.
@@ -176,31 +180,40 @@ The python package can be installed using [pip](https://pip.pypa.io/en/stable/ge
 pip install wrangles
 ```
 
-On Windows x64 with CPython 3.14, pip may try to compile `lxml`, an XML library used by the Salesforce connector. Download the [Windows wheel requirements](requirements-windows-cp314.txt) or use the copy in this checkout. The first command lets pip select a compatible wheel from PyPI or the [lxml maintainers’ release](https://github.com/lxml/lxml/releases/tag/lxml-6.2.1).
+This installs the core package, which covers the vast majority of use cases: all data wrangles, recipe execution, Excel/CSV/JSON/Parquet file I/O, HTTP connectors, SQLite, DuckDB, MongoDB, AWS S3, SFTP/SSH, notifications, and the OpenAI/Gemini/SerpAPI integrations.
 
-```powershell
-py -3.14 -m pip install -r requirements-windows-cp314.txt
-py -3.14 -m pip install wrangles
-```
+### Full install (adds Salesforce, SQL Server, Access, PostgreSQL, and MySQL)
 
-This installs the core package, which covers the vast majority of use cases: all data wrangles, recipe execution, Excel/CSV/JSON file I/O, HTTP connectors, SQLite, DuckDB, MongoDB, AWS S3, Salesforce, SFTP/SSH, notifications, and the OpenAI/Gemini/SerpAPI integrations.
-
-### Full install (adds SQL Server, Access, PostgreSQL, MySQL, and Parquet files)
-
-A handful of connectors depend on heavier, more platform-specific packages (SQL database drivers) and aren't included by default:
+Some connectors depend on larger SDKs or platform-specific packages and aren't included by default:
 
 | Capability | Package(s) |
 |---|---|
+| Salesforce | `simple-salesforce` |
 | Microsoft SQL Server | `pymssql`, `sqlalchemy` |
 | Microsoft Access | `pyodbc` |
 | PostgreSQL | `psycopg2-binary`, `sqlalchemy` |
 | MySQL | `sqlalchemy` (`pymysql` itself is already in the core install) |
-| Parquet files | `pyarrow` |
 
 Install just the ones you need (e.g. `pip install pyodbc` for Access only), or install all of them at once:
 
 ```shell
-pip install sqlalchemy pyodbc pymssql psycopg2-binary pyarrow
+pip install simple-salesforce sqlalchemy pyodbc pymssql psycopg2-binary
+```
+
+For Salesforce only, install `simple-salesforce` alongside Wrangles:
+
+```shell
+pip install wrangles simple-salesforce
+```
+
+On Windows x64 with CPython 3.14, installing the optional Salesforce dependency may
+require the `lxml` wheel from the [lxml maintainers' release](https://github.com/lxml/lxml/releases/tag/lxml-6.2.1).
+Download the [Windows wheel requirements](requirements-windows-cp314.txt) or use
+the copy in this checkout:
+
+```powershell
+py -3.14 -m pip install -r requirements-windows-cp314.txt
+py -3.14 -m pip install wrangles simple-salesforce
 ```
 
 If you're working from a clone of this repository (e.g. for local development), `pip install -r requirements-full.txt` does the same thing, plus everything from the core install.

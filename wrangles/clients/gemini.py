@@ -21,6 +21,26 @@ def _get_genai():
     """
     return genai, types, errors
 
+def retrieval_policy(model, thinking_level, timeout):
+    """Check the selected model once for a direct call or a batch of URLs."""
+    policy = _ai_config.resolve("search.retrieve_link_content", model=model)
+    if policy["provider"] != "google":
+        raise ValueError("URL content retrieval currently supports only the 'google' provider.")
+    if policy["protocol"] != "generate_content":
+        raise ValueError("Google URL content retrieval requires the 'generate_content' protocol.")
+    if thinking_level is not None:
+        levels = _ai_config.model_supported_values(policy["model"], policy["provider"]).get(
+            "thinking_level", ("minimal", "low", "medium", "high", "xhigh")
+        )
+        if thinking_level not in levels:
+            raise ValueError(f"thinking_level must be one of {list(levels)} for {policy['model']}.")
+        policy["thinking_level"] = thinking_level
+    if timeout is not None:
+        policy["request_timeout_seconds"] = timeout
+    _ai_config.warn_if_deprecated(policy["model"], policy["provider"], api=policy["protocol"])
+    return policy
+
+
 class GeminiURLContextClient:
     DEFAULT_SYSTEM_PROMPT = """
     You are a product research assistant. 
@@ -61,12 +81,7 @@ class GeminiURLContextClient:
         """
         policy = None
         if url and str(url).strip():
-            policy = _ai_config.resolve("search.retrieve_link_content", model=model_id)
-            if thinking_level is not None:
-                policy["thinking_level"] = thinking_level
-            if request_timeout_seconds is not None:
-                policy["request_timeout_seconds"] = request_timeout_seconds
-            _ai_config.warn_if_deprecated(policy["model"], policy["provider"])
+            policy = retrieval_policy(model_id, thinking_level, request_timeout_seconds)
         return self._retrieve(url, prompt, output_format, policy, **kwargs)
 
     @staticmethod
@@ -106,17 +121,11 @@ class GeminiURLContextClient:
             url = f"https://{url}"
             result["retrieved_url"] = url
 
-        if policy["provider"] != "google":
-            raise ValueError("URL content retrieval currently supports only the 'google' provider.")
-        if policy["protocol"] != "generate_content":
-            raise ValueError("Google URL content retrieval requires the 'generate_content' protocol.")
         model_id = policy["model"]
         timeout = policy["request_timeout_seconds"]
         if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("request_timeout_seconds must be a positive finite number.")
         thinking_level = policy.get("thinking_level")
-        if thinking_level is not None and thinking_level not in ("minimal", "low", "medium", "high"):
-            raise ValueError("thinking_level must be minimal, low, medium, or high.")
         reserved = {
             "system_instruction", "systemInstruction", "tools",
             "response_mime_type", "responseMimeType", "response_modalities", "responseModalities",
@@ -149,7 +158,7 @@ class GeminiURLContextClient:
                 ) if key in policy},
             }
             if thinking_level is not None:
-                generation_config["thinking_config"] = {"thinking_level": thinking_level}
+                generation_config["thinking_config"] = {"thinking_level": thinking_level.upper()}
             # SDK camelCase aliases override snake_case defaults too. Replace
             # thinking_config as a whole to avoid combining a level and budget.
             for key in tuple(generation_config):

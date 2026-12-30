@@ -1,0 +1,618 @@
+version: 5
+
+# External API Registry (ExAPI Registry). Caller actions select API bindings; model roles supply operation defaults.
+providers:
+  openai:
+    apis:
+      responses:
+        status: active
+        date_added: "2026_08_12"
+        date_updated: "2026_12_01"
+        endpoint: https://api.openai.com/v1/responses
+        public_parameters: [reasoning, verbosity]
+        parameter_schema: {type: object, properties: {reasoning: true, verbosity: true}}
+      chat_completions:
+        status: retired
+        replacement: responses
+        date_added: "2026_08_12"
+        date_updated: "2026_12_02"
+        endpoint: https://api.openai.com/v1/chat/completions
+        public_parameters: [reasoning, verbosity]
+        parameter_schema: {type: object, properties: {reasoning: true, verbosity: true}}
+      embeddings:
+        status: active
+        date_added: "2026_09_26"
+        date_updated: "2026_11_29"
+        endpoint: https://api.openai.com/v1/embeddings
+    documentation:
+      model_cards: https://developers.openai.com/api/docs/models
+
+    models:
+      gpt-6-luna:
+        date_added: "2026_09_26"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [responses, chat_completions]
+        applications: [data_extraction, description_writing]
+        default_for: []
+        defaults: &no_reasoning
+          reasoning: {effort: none}
+          text: {verbosity: low}
+        parameter_schema: &optional_reasoning
+          type: object
+          properties:
+            reasoning: {type: string, enum: [none, low, medium, high, xhigh, max]}
+            verbosity: {type: string, enum: [low, medium, high]}
+
+      gpt-6.1-terra:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [responses]
+        default_for: [test, generate.ai]
+        defaults: *no_reasoning
+        parameter_schema: *optional_reasoning
+
+      gpt-6.2-sol:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [responses]
+        applications: [reasoning, agents]
+        default_for: [global]
+        defaults: &low_reasoning
+          reasoning: {effort: low}
+          text: {verbosity: low}
+        parameter_schema: &required_reasoning
+          type: object
+          properties:
+            reasoning: {type: string, enum: [low, medium, high, xhigh, max]}
+            verbosity: {type: string, enum: [low, medium, high]}
+
+      gpt-6.2-astra:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [responses]
+        defaults: *low_reasoning
+        parameter_schema: *required_reasoning
+
+      gpt-6-sol:
+        date_added: "2026_09_26"
+        date_updated: "2026_12_02"
+        status: deprecated
+        replacement: gpt-6.2-sol
+        apis: [responses, chat_completions]
+        applications: [reasoning, agents]
+        default_for: []
+        defaults: *no_reasoning
+        parameter_schema: *optional_reasoning
+
+      gpt-6-astra:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: deprecated
+        replacement: gpt-6.2-astra
+        apis: [responses]
+        defaults: *low_reasoning
+        parameter_schema: *required_reasoning
+
+      text-embedding-3-small:
+        date_added: "2026_09_26"
+        date_updated: "2026_12_01"
+        applications: [embeddings]
+        status: active
+        apis: [embeddings]
+        default_for: []
+      text-embedding-3-large:
+        date_added: "2026_09_26"
+        date_updated: "2026_12_01"
+        apis: [embeddings]
+        applications: [embeddings]
+        status: active
+        default_for: []
+
+      # Older OpenAI models; status records each model's lifecycle.
+      gpt-5.4-mini:
+        date_added: "2026_08_12"
+        date_updated: "2026_12_01"
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: {type: string}
+            verbosity: {type: string, enum: [low, medium, high]}
+        status: deprecated
+        apis: [responses, chat_completions]
+        default_for: []
+        defaults:
+          reasoning:
+            effort: none
+          text:
+            verbosity: low
+      gpt-4o:
+        date_added: "2026_09_26"
+        date_updated: "2026_12_02"
+        status: retired
+        apis: [responses, chat_completions]
+        default_for: []
+        protocol_defaults:
+          chat_completions:
+            temperature: 0.2
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: false
+            verbosity: false
+      gpt-4o-mini:
+        date_added: "2026_09_26"
+        date_updated: "2026_12_02"
+        status: retired
+        apis: [responses, chat_completions]
+        default_for: []
+        protocol_defaults:
+          chat_completions:
+            temperature: 0.2
+        parameter_schema:
+          type: object
+          properties:
+            reasoning: false
+            verbosity: false
+
+  google:
+    apis:
+      generate_content:
+        status: active
+        date_added: "2026_09_26"
+        date_updated: "2026_11_29"
+        # The SDK appends /{api_version}/models/{model}:generateContent.
+        endpoint: https://generativelanguage.googleapis.com
+    documentation:
+      model_cards: https://deepmind.google/models/model-cards/
+    models:
+      gemini-3.5-flash:
+        date_added: "2026_09_30"
+        date_updated: "2026_09_30"
+        status: active
+        applications: [url_retrieval]
+        default_for: [search.retrieve_link_content]
+        defaults:
+          thinking_level: minimal
+        supported_values:
+          thinking_level: [minimal, low, medium, high]
+      gemini-3.6-flash:
+        date_added: "2026_09_30"
+        date_updated: "2026_09_30"
+        status: active
+        applications: [url_retrieval]
+        default_for: []
+        defaults:
+          thinking_level: minimal
+        supported_values:
+          thinking_level: [minimal, low, medium, high]
+      gemini-3-flash-preview:
+        date_added: "2026_09_30"
+        date_updated: "2026_09_30"
+        status: active
+        applications: [url_retrieval]
+        default_for: []
+        defaults:
+          thinking_level: minimal
+        supported_values:
+          thinking_level: [minimal, low, medium, high]
+      gemini-3.8-flash:
+        date_added: "2026_09_26"
+        date_updated: "2026_09_30"
+        status: active
+        applications: [url_retrieval]
+        default_for: []
+        defaults:
+          thinking_level: low
+        supported_values:
+          thinking_level: [low, medium, high]
+      gemini-4-carbon:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [generate_content]
+        applications: [url_retrieval]
+        defaults: {thinking_level: low}
+        supported_values: {thinking_level: [low, medium, high]}
+      gemini-4-neon:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [generate_content]
+        applications: [url_retrieval]
+        defaults: {thinking_level: low}
+        supported_values: {thinking_level: [low, medium, high, xhigh]}
+      gemini-4-hydrogen:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [generate_content]
+        applications: [url_retrieval]
+        defaults: {thinking_level: low}
+        supported_values: {thinking_level: [low, medium, high, xhigh]}
+
+  jina:
+    apis:
+      embeddings:
+        status: active
+        date_added: "2026_09_26"
+        date_updated: "2026_12_01"
+        endpoint: https://api.jina.ai/v1/embeddings
+        public_parameters: [task]
+        parameter_schema: {type: object, properties: {task: true}}
+    documentation:
+      model_cards: https://jina.ai/models
+    # Existing Jina callers supply their model explicitly.
+    models:
+      jina-embeddings-v3:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [embeddings]
+        applications: [embeddings]
+        parameter_schema:
+          type: object
+          properties:
+            task: {type: string, enum: [retrieval.query, retrieval.passage, text-matching, classification, separation]}
+
+      jina-embeddings-v5-omni-small:
+        date_added: "2026_09_26"
+        date_updated: "2026_12_01"
+        apis: [embeddings]
+        status: active
+        applications: [embeddings]
+        default_for: []
+        defaults:
+          # Jina's default for general similarity; retrieval callers override it.
+          task: text-matching
+        parameter_schema:
+          type: object
+          properties:
+            task: {type: string, enum: [retrieval.query, retrieval.passage, text-matching, clustering, classification]}
+
+  typesafe:
+    apis:
+      systemone:
+        status: active
+        date_added: "2026_09_26"
+        date_updated: "2026_11_27"
+        endpoint: https://api.typesafe.ai/v1/systemone
+    documentation:
+      api: https://docs.typesafe.ai/introduction
+    models:
+      jev-1.13.0:
+        date_added: "2026_09_26"
+        date_updated: "2026_11_27"
+        status: active
+        apis: [systemone]
+        applications: [classification, scoring, true_false]
+        default_for: [ai.choose, ai.score, ai.true_false]
+
+  microsoft:
+    models:
+      microsoft-decision-1:
+        date_added: "2026_11_11"
+        date_updated: "2026_11_27"
+        status: active
+        applications: [classification, scoring, true_false]
+        default_for: [ai.choose, ai.score, ai.true_false]
+        routed_via:
+          provider: openrouter
+          api: decisions
+          request_model: microsoft/microsoft-decision-1
+
+  openrouter:
+    apis:
+      decisions:
+        status: active
+        date_added: "2026_11_11"
+        date_updated: "2026_11_27"
+        endpoint: https://openrouter.ai/api/alpha/decisions
+    documentation:
+      api: https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request
+      model_cards: https://openrouter.ai/microsoft/microsoft-decision-1
+
+  deepl:
+    apis:
+      translate:
+        status: active
+        date_added: "2026_11_29"
+        date_updated: "2026_11_29"
+        # Wrangles-Translate selects the Free or Pro host using the resolved key.
+        endpoint: https://api.deepl.com/v2/translate
+        public_parameters: [source_language, target_language]
+        parameter_schema:
+          type: object
+          properties:
+            source_language: {type: string}
+            target_language: {type: string}
+          required: [target_language]
+          additionalProperties: false
+
+  serpapi:
+    apis:
+      google:
+        status: active
+        date_added: "2026_11_27"
+        date_updated: "2026_11_27"
+        endpoint: https://serpapi.com/search
+        fixed_query: {engine: google}
+      google_ai_mode:
+        status: active
+        date_added: "2026_11_27"
+        date_updated: "2026_11_27"
+        endpoint: https://serpapi.com/search
+        fixed_query: {engine: google_ai_mode}
+        public_parameters: [gl, hl]
+        parameter_schema:
+          type: object
+          properties:
+            gl: {type: string}
+            hl: {type: string}
+          additionalProperties: true
+
+  huggingface:
+    apis:
+      hf_inference:
+        status: active
+        date_added: "2026_09_26"
+        date_updated: "2026_11_29"
+        endpoint: https://router.huggingface.co/hf-inference/models
+    documentation:
+      api: https://huggingface.co/docs/inference-providers/en/providers/hf-inference
+    # The generic task wrangle requires an explicit model registered for its task.
+    models:
+      facebook/bart-large-cnn:
+        date_added: "2026_12_02"
+        date_updated: "2026_12_02"
+        status: active
+        apis: [hf_inference]
+
+  anthropic:
+    # Reserved for a future adapter; no runtime support is implied.
+    models: {}
+
+# credential_sources names the provisioning policy by key owner. The runtime supplies the key.
+operations:
+  ai.choose:
+    provider: typesafe
+    protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+    defaults:
+      default_concurrency: 10
+      request_timeout_seconds: 30
+      retries: 1
+      cache:
+        enabled: false
+        ttl_seconds: 3600
+        max_entries: 512
+        max_value_bytes: 65536
+        single_flight: true
+        log_every: 0
+  ai.score:
+    provider: typesafe
+    protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+    defaults:
+      default_concurrency: 10
+      request_timeout_seconds: 30
+      retries: 1
+      cache:
+        enabled: false
+        ttl_seconds: 3600
+        max_entries: 512
+        max_value_bytes: 65536
+        single_flight: true
+        log_every: 0
+  ai.true_false:
+    provider: typesafe
+    protocol: systemone
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+    defaults:
+      default_concurrency: 10
+      request_timeout_seconds: 30
+      retries: 1
+      cache:
+        enabled: false
+        ttl_seconds: 3600
+        max_entries: 512
+        max_value_bytes: 65536
+        single_flight: true
+        log_every: 0
+  ai.decisions:
+    actions:
+      run:
+        compatible_apis:
+          - provider: typesafe
+            api: systemone
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+          - provider: openrouter
+            api: decisions
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        defaults:
+          decimals: 2
+          default_concurrency: 10
+          request_timeout_seconds: 30
+          retries: 1
+          cache:
+            enabled: false
+            ttl_seconds: 3600
+            max_entries: 512
+            max_value_bytes: 65536
+            single_flight: true
+            log_every: 0
+  search.ai_mode:
+    actions:
+      run:
+        compatible_apis:
+          - provider: serpapi
+            api: google_ai_mode
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        fixed_query: {output: md}
+        defaults: {include_raw_response: false, default_concurrency: 10}
+  translate:
+    actions:
+      run:
+        compatible_apis:
+          - provider: deepl
+            api: translate
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+  # XL initiates these actions. The backend supplies the service credential.
+  # A deployment can declare its verified public key_id on the matching API.
+  lookup.semantic:
+    actions:
+      edit:
+        compatible_apis:
+          - provider: openai
+            api: embeddings
+            models: [text-embedding-3-small]
+            credential_sources: {service: aws_secrets_manager}
+  notes:
+    actions:
+      summarize:
+        compatible_apis:
+          - provider: openai
+            api: responses
+            models: [gpt-6.2-sol]
+            credential_sources: {service: aws_secrets_manager}
+  extract.ai:
+    actions:
+      run: &extraction
+        compatible_apis:
+          - provider: openai
+            api: responses
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+          - provider: openai
+            api: chat_completions
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        defaults:
+          default_concurrency: 32
+          request_timeout_seconds: 12
+          retries: 1
+          strict: true
+          store: true # enables logging at openai
+          cache:
+            enabled: true
+            ttl_seconds: 3600
+            max_entries: 512
+            max_value_bytes: 65536
+            single_flight: true
+            log_every: 100
+          prompt:
+            version: 2
+            instructions: |-
+              You are an expert data extraction assistant.
+              Extract and standardize only the requested fields from the provided data.
+              Use only the provided DATA. Do not invent missing values.
+              Return null when the data does not explicitly support a requested field.
+              For literal extracted strings, preserve concise source text and units unless the field asks for conversion.
+              Return data that satisfies the supplied JSON schema exactly.
+      edit: *extraction
+  generate.ai:
+    provider: openai
+    protocol: responses
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+    defaults:
+      default_concurrency: 20
+      request_timeout_seconds: 90
+      retries: 1
+      strict: true
+      recipe_strict: false
+  embeddings:
+    actions:
+      run:
+        compatible_apis:
+          - provider: openai
+            api: embeddings
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+          - provider: jina
+            api: embeddings
+            credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+        defaults:
+          default_concurrency: 10
+          request_timeout_seconds: 30
+          retries: 1
+          batch_size: 100
+          precision: float32
+  search.retrieve_link_content:
+    provider: google
+    protocol: generate_content
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+    defaults:
+      api_version: v1beta
+      default_concurrency: 10
+      request_timeout_seconds: 10
+      retries: 0
+  huggingface:
+    provider: huggingface
+    protocol: hf_inference
+    credential_sources: {customer: wrangles_secrets, service: aws_secrets_manager}
+    requires_model: true
+    defaults:
+      request_timeout_seconds: 30
+      retries: 1
+
+callers:
+  wranglespy:
+    operations:
+      ai.decisions:
+        actions:
+          run:
+            default_selection: {provider: typesafe, api: systemone, model: jev-1.13.0}
+      search.ai_mode:
+        actions:
+          run:
+            default_selection: {provider: serpapi, api: google_ai_mode}
+      translate:
+        actions:
+          run:
+            default_selection: {provider: deepl, api: translate}
+      extract.ai:
+        actions:
+          run:
+            default_selection: {provider: openai, api: responses, model: gpt-6-luna}
+      embeddings:
+        actions:
+          run:
+            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
+  wranglesxl:
+    operations:
+      ai.decisions:
+        actions:
+          run:
+            default_selection: {provider: typesafe, api: systemone, model: jev-1.13.0}
+      search.ai_mode:
+        actions:
+          run:
+            default_selection: {provider: serpapi, api: google_ai_mode}
+      translate:
+        actions:
+          run:
+            default_selection: {provider: deepl, api: translate}
+      lookup.semantic:
+        actions:
+          edit:
+            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}
+      notes:
+        actions:
+          summarize:
+            default_selection: {provider: openai, api: responses, model: gpt-6.2-sol}
+      extract.ai:
+        actions:
+          run: &xl_extraction
+            default_selection: {provider: openai, api: responses, model: gpt-6-luna}
+            models: [gpt-6-luna, gpt-6.1-terra]
+            defaults: {reasoning: {effort: none}}
+            saved_model_replacements: {gpt-6-sol: gpt-6.1-terra}
+            parameter_schema:
+              type: object
+              properties:
+                reasoning: {type: string, enum: [none, low]}
+          edit: *xl_extraction
+      embeddings:
+        actions:
+          run:
+            default_selection: {provider: openai, api: embeddings, model: text-embedding-3-small}

@@ -564,7 +564,7 @@ results from being shared across different requests or credentials. Secrets
 and raw prompts are not written into cache keys or logs. Cache logging is
 disabled by default for these wrangles.
 
-In the packaged v4 ExAPI Registry, `ai.decisions` (alias: `ai.answers`) selects
+In the packaged v5 ExAPI Registry, `ai.decisions` (alias: `ai.answers`) selects
 TypeSafe Jev through System One. Select `provider: microsoft` on either
 composite name to reach Microsoft Decision-1 through OpenRouter Decisions.
 All four wrangles also accept `provider: openrouter`. Both composite names
