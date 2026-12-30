@@ -344,21 +344,13 @@ jobs:
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.config.outputs.build_tag }}
           labels: ${{ steps.meta.outputs.labels }}
 
+  # The matrix already ran pytest. Check the installed image without adding test dependencies.
   test-container:
     runs-on: ubuntu-latest
     if: needs.config.outputs.push_image == 'true'
     needs: [config, build-push]
     container:
       image: ghcr.io/wrangleworks/wrangles:${{ needs.config.outputs.build_tag }}
-    env:
-      WRANGLES_USER: ${{ secrets.WRANGLES_USER }}
-      WRANGLES_PASSWORD: ${{ secrets.WRANGLES_PASSWORD }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      HUGGINGFACE_TOKEN: ${{ secrets.HUGGINGFACE_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v5
@@ -372,15 +364,10 @@ jobs:
           python -m pip check
           python -m pip freeze
 
-      - name: Install Test Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install pytest==9.0.2 lorem pytest-mock jsonschema==4.26.0
-
-      - name: Run Tests
-        run: python -m pytest --durations=25
-
       - name: Run Recipe (Remote)
+        env:
+          WRANGLES_USER: ${{ secrets.WRANGLES_USER }}
+          WRANGLES_PASSWORD: ${{ secrets.WRANGLES_PASSWORD }}
         run: wrangles.recipe 42f319a8-0849-4177
 
       - name: Run Recipe (Local)

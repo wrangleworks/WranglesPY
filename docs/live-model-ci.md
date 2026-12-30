@@ -9,9 +9,9 @@ executions per PR. The [24 live AI tests](ci-performance.md) follow the same
 schedule. These counts describe tests, not provider calls.
 
 Pushes to `main` run all three model tests on all four combinations. This
-preserves cross-platform timing observations after merge. Container tests,
-the single Ubuntu 3.13 job for PRs targeting `dev`, and local selections are
-unchanged. See [the workflow](../.github/workflows/ci.yml) and issue #1305.
+preserves cross-platform timing observations after merge. The single
+Ubuntu 3.13 job for PRs targeting `dev` and local selections are unchanged.
+See [the workflow](../.github/workflows/ci.yml) and issue #1305.
 
 ## Explicit Inventory
 

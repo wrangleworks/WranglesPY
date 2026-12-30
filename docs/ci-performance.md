@@ -11,8 +11,14 @@ suite on all four combinations.
   the test matrices. It builds and loads the CI test image locally, runs the
   existing smoke checks, and has no registry write permission.
 - Pushes use `build-push` after pytest, package-install smoke tests, the
-  External API Catalog check, and schema validation. `test-container` validates that immutable image, and
-  `promote-image` promotes its digest only after validation succeeds.
+  External API Catalog check, and schema validation. The `test-container` job
+  removes the checkout's `wrangles` directory so it exercises the installed
+  package. It runs the [runtime checks](../scripts/container_smoke.py),
+  `pip check`, `pip freeze`, the saved recipe and both local recipe fixtures.
+  Only the saved recipe step receives Wrangles credentials.
+- `promote-image` promotes the tested digest only after these checks pass.
+  The [tagged release](../.github/workflows/publish-tagged.yml) still runs
+  the full suite in its container before publishing the package.
 - The pytest matrix and local-config guard use pinned uv with its download cache.
   Every install targets the interpreter returned by setup-python. Requirements,
   local package installation, test pins, and the Windows 3.14 lxml workaround
@@ -20,7 +26,9 @@ suite on all four combinations.
   consume its direct wheel URL through --find-links. Package-install smoke jobs
   continue to use real pip installs.
 - Memory tests no longer spend 35 seconds sleeping around synchronous operations.
-- Both matrix and container pytest runs report the slowest 25 test durations.
+- The pytest matrix reports the slowest 25 test durations. On pushes, the
+  container job runs smoke checks without installing test dependencies or
+  repeating pytest.
 
 ## Measurement before the next stage
 
@@ -51,8 +59,8 @@ The memory-test sleep removal can be evaluated independently.
 
 `live_ai` marks individual methods in the list below. On PRs to `main`, the
 three jobs other than Ubuntu 3.13 use `-m "not live_ai and not live_model"`.
-PRs to `dev` keep their full Ubuntu 3.13 selection. Push jobs, container
-tests and ordinary local runs have no marker filter.
+PRs to `dev` keep their full Ubuntu 3.13 selection. Push matrix jobs and
+ordinary local runs have no marker filter.
 
 Running each of the following 24 tests once per PR to `main` saves 72
 repeated executions across the three filtered jobs.

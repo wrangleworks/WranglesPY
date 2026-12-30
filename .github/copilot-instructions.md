@@ -281,12 +281,12 @@ to define.
 ### GitHub Actions Workflows
 - **ci.yml** (*CI*)**:** PRs into `main` and pushes to `main`; legacy `dev`
   triggers remain temporarily while recovery is completed
-  - Pytest on Ubuntu + Windows across Python 3.11 + 3.13 + 3.14 for `main` PRs and pushes
+  - Pytest on Ubuntu and Windows across Python 3.13 and 3.14 for `main` PRs and pushes
   - Test pip installation across the same matrix
   - Generate and test JSON schema
   - Build the CI test image and, on PRs, run smoke checks and local recipes against that exact image
   - Push the image on merges to `main` under the new policy
-  - Run container tests, then promote the mutable tag
+  - Smoke-test the installed image before promoting the mutable tag
 - **deploy-dev.yml** (*Deploy Dev*)**:** manually dispatch from `main`. The
   workflow still accepts `dev` temporarily; do not use that path for new work.
   Publishes an RC to CodeArtifact, then deploys DEV in Lambda-Recipes.
@@ -301,8 +301,10 @@ to define.
 1. **pytest:** Run test suite across OS/Python matrix
 2. **test-pip-install:** Verify package installs correctly
 3. **test-generate-schema:** Generate JSON schema from code
-4. **build:** Create the CI test image and push it to GitHub Container Registry
-5. **test-container:** Validate the CI test image with the full test suite
+4. **build** validates the PR image locally. On pushes, **build-push** publishes
+   the image to GitHub Container Registry.
+5. **test-container** checks the installed runtime, dependencies and recipes.
+   Tagged releases retain full container pytest coverage.
 6. **promote-image:** Retag the tested image; `dev` support is transitional and
    `latest` handling will be hardened under issue #1117
 
