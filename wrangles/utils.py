@@ -15,6 +15,14 @@ except ImportError:
     from yaml import SafeLoader as _YamlLoader
 
 
+def _missing_column_error(column, *, rename=False):
+    """Keep the original exception and message, plus the failed selector."""
+    error = (ValueError(f'Rename column "{column}" not found.') if rename
+             else KeyError(f'Column {column} does not exist'))
+    error._wrangles_missing_column = column
+    return error
+
+
 def wildcard_expansion_dict(all_columns: list, selected_columns: dict) -> list:
     """
     Finds matching columns for wildcards or regex from all available columns
@@ -94,7 +102,7 @@ def wildcard_expansion_dict(all_columns: list, selected_columns: dict) -> list:
                 result_columns[column] = selected_columns[column]
             else:
                 if not optional_column:
-                    raise KeyError(f'Column {column} does not exist')
+                    raise _missing_column_error(column)
 
     return result_columns
 
@@ -404,7 +412,7 @@ def wildcard_expansion(all_columns: list, selected_columns: _Union[str, list]) -
             continue
         else:
             if not optional_flags[i]:
-                raise KeyError(f'Column {column} does not exist')
+                raise _missing_column_error(column)
             
     # If wildcard expansion is the only input and there are no matches, then raise an error
     # (unless that wildcard was marked optional with a trailing ?)

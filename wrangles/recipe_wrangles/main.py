@@ -36,6 +36,7 @@ from .convert import to_json as _to_json
 from .convert import from_json as _from_json
 from ..connectors.concurrent import _create_executor
 from ..connectors.matrix import _define_permutations
+from ..utils import _missing_column_error
 from ..utils import statement_modifier as _statement_modifier
 from ..utils import delayed_variable_interpretation as _delayed_variable_interpretation
 from ..utils import replace_templated_values as _replace_templated_values
@@ -1723,7 +1724,7 @@ def rename(
                     if x in current:
                         picked.append(x)
                     else:
-                        raise ValueError(f'Rename column "{x}" not found.')
+                        raise _missing_column_error(x, rename=True)
             return picked
 
         # Run each inner wrangle sequentially, applying only to its input columns
@@ -1762,6 +1763,8 @@ def rename(
                     # outer rename wrangle doesn't wrap it a second time.
                     wrapped = RuntimeError(f"{e}")
                     wrapped._wrangles_error_wrapped = getattr(e, '_wrangles_error_wrapped', False)
+                    if hasattr(e, 'wrangles_error'):
+                        wrapped.wrangles_error = e.wrangles_error
                     raise wrapped.with_traceback(e.__traceback__) from None
 
                 if len(target) != len(result):
@@ -1815,7 +1818,7 @@ def rename(
             return None
 
         missing = required_candidates[0] if required_candidates else candidates[0]
-        raise ValueError(f'Rename column "{missing}" not found.')
+        raise _missing_column_error(missing, rename=True)
 
 
     # If short form of paired names is provided, use that
@@ -1840,7 +1843,7 @@ def rename(
             if optional:
               continue
             else:
-              raise ValueError(f'Rename column "{literal}" not found.')
+              raise _missing_column_error(literal, rename=True)
           rename_dict[literal] = kwargs[x]
           outputs_to_check.append(kwargs[x])
           continue
@@ -1877,7 +1880,7 @@ def rename(
           if optional or kwargs[x] in cols:
             continue
           else:
-            raise ValueError(f'Rename column "{name}" not found.')
+            raise _missing_column_error(name, rename=True)
         rename_dict[name] = kwargs[x]
         outputs_to_check.append(kwargs[x])
 
