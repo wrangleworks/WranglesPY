@@ -36,7 +36,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          supported_python='["3.11","3.13","3.14"]'
+          supported_python='["3.13","3.14"]'
           echo "latest_python=$(jq -r '.[-1]' <<< "$supported_python")" >> "$GITHUB_OUTPUT"
           FULL=false
           [[ "$GITHUB_REF_NAME" == "main" || "$BASE_REF" == "main" ]] && FULL=true
@@ -44,7 +44,7 @@ jobs:
             matrix=$(jq -cn --argjson versions "$supported_python" '{os:["ubuntu-latest","windows-latest"],"python-version":$versions}')
             echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           else
-            echo 'matrix={"os":["ubuntu-latest"],"python-version":["3.11"]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix={"os":["ubuntu-latest"],"python-version":["3.13"]}' >> "$GITHUB_OUTPUT"
           fi
 
           RELEASE_TAG=""
@@ -163,7 +163,7 @@ jobs:
         id: python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0

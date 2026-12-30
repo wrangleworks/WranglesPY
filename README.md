@@ -100,10 +100,13 @@ and maintain local Skill loading in [skills.py](wrangles/ai/agents/skills.py).
 
 ## Python support
 
-Wrangles supports Python 3.11, 3.12, 3.13, and 3.14. Pull requests targeting
-`main` and pushes to `main` run tests and package-install checks on Python 3.11,
-3.13, and 3.14 on Ubuntu and Windows. Tagged releases run tests on Python 3.13
-and 3.14 on Ubuntu and macOS, plus package-install checks on Ubuntu.
+Wrangles supports Python 3.11, 3.12, 3.13, and 3.14. The package minimum
+remains Python 3.11; retiring 3.11 from CI does not end package compatibility
+for Python 3.11 or 3.12. Pull requests targeting `main` and pushes to `main`
+run tests and package-install checks on Python 3.13 and 3.14 on Ubuntu and
+Windows. The smaller CI matrix and local-test configuration guard use Python
+3.13. Tagged releases run tests on Python 3.13 and 3.14 on Ubuntu and macOS,
+plus package-install checks on Ubuntu.
 
 Recipe workers use threads by default. See [Recipe multiprocessing and worker counts](docs/recipe_multiprocessing.md)
 for when to use processes, how to set the worker count, and how to run custom functions in workers.

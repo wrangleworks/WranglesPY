@@ -140,6 +140,10 @@ wrangles:
               References:
               [0] [Example P100 specifications](https://maker.invalid/P100)
               [1] [Example P101 specifications](https://maker.invalid/P101)
+
+              ### Results Summary
+              References found: 2
+              Prices found: 2
           output:
             Product Description: The Example P100 is a pump.
             Match Confidence: Certain
@@ -150,6 +154,10 @@ wrangles:
             Pricing:
               - {price: 10, currency: USD, uom: each, source: Supplier A, reference_ids: ['02'], price_text: '10 USD each'}
               - {price: 12, currency: USD, uom: null, source: Flow, reference_ids: [], price_text: '12 USD'}
+            Results Summary:
+              reference_count: 2
+              price_count: 2
+              reference_ids: []
         - input:
             Input Product Information:
               Mfr: Example
@@ -160,12 +168,20 @@ wrangles:
               The Example P100 is a pump.
               ### References
               [0] [Example P101 pump](https://maker.invalid/P101) — Manufacturer: Example. Part number: P101.
+
+              ### Results Summary
+              References found: 1
+              Prices found: 0
           output:
             Product Description: The Example P100 is a pump.
             Match Confidence: Uncertain
             Specifications: []
             references: []
             Pricing: []
+            Results Summary:
+              reference_count: 1
+              price_count: 0
+              reference_ids: []
       output:
         Product Description:
           type: string
@@ -238,6 +254,17 @@ wrangles:
                 description: IDs from your references list supporting this supplier's offer, not Google's citation numbers.
                 items: {type: string, nullable: false}
               price_text: {type: string, nullable: false}
+        Results Summary:
+          type: object
+          nullable: false
+          properties:
+            reference_count: {type: number, nullable: false}
+            price_count: {type: number, nullable: false}
+            reference_ids:
+              type: array
+              nullable: false
+              description: List of reference IDs used in the results summary.
+              items: {type: string, nullable: false}
 
   - custom.validate_search_sources:
       input: ai_mode_results_clean
@@ -261,6 +288,7 @@ write:
         - Match Confidence
         - Specifications
         - Pricing
+        - Results Summary
         - references
         - ai_mode_metadata
         - ai_mode_results_clean
