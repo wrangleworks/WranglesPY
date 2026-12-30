@@ -1083,6 +1083,42 @@ def test_write_as_string():
     )
     assert ref_values == ["value"]
 
+@pytest.mark.parametrize("step, name, error_type, detail", [
+    ("convert.case:\n      input: Material Name\n      case: upper",
+     "convert.case", KeyError, "'Column Material Name does not exist'"),
+    ("rename:\n      Material Name: Product",
+     "rename", ValueError, 'Rename column "Material Name" not found.'),
+    ("rename:\n      input: Material Name\n      output: Product",
+     "rename", ValueError, 'Rename column "Material Name" not found.'),
+])
+def test_missing_column_diagnostics(step, name, error_type, detail):
+    with pytest.raises(error_type) as caught:
+        wrangles.recipe.run(
+            "# saved recipe\nwrangles:\n  - " + step + "\n",
+            dataframe=pd.DataFrame({"item": ["private-cell"]}),
+            variables={"applied_permission_group": None},
+        )
+    error = caught.value
+    assert error.args[0] == f"{name} (line 3) - {detail}"
+    assert error.wrangles_error == {
+        "wrangle": name, "recipe_line": 3,
+        "error_code": "COLUMN_NOT_FOUND", "column": "Material Name",
+    }
+
+
+def test_custom_key_error_is_not_a_missing_column():
+    def fail(df):
+        raise KeyError("Column private-cell does not exist")
+
+    with pytest.raises(KeyError) as caught:
+        wrangles.recipe.run(
+            {"wrangles": [{"custom.fail": {}}]}, functions=fail,
+            dataframe=pd.DataFrame({"item": [1]}),
+            variables={"applied_permission_group": None},
+        )
+    assert caught.value.wrangles_error == {"wrangle": "custom.fail", "recipe_line": 2}
+
+
 def test_enhanced_error_message_long_recipe():  
     """  
     Test that error messages clearly identify the failed wrangle in a long recipe  
