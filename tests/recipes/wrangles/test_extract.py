@@ -1111,7 +1111,10 @@ class TestExtractCodes:
         data = pd.DataFrame({
             'col1': ['test ABC123,  mega code 56AAAJN244FTGJ3DASJDFNFJANVRIJGAOM and A133']
         })
-        with pytest.raises(ValueError) as info:
+        with pytest.raises(
+            ValueError,
+            match=r'extract\.codes \(line 3\) - Status Code: 400 - Bad Request\..*Invalid parameter sort_order\.',
+        ):
             wrangles.recipe.run(
             """
             wrangles:
@@ -1121,13 +1124,6 @@ class TestExtractCodes:
                   sort_order: random
             """,
             dataframe=data
-        )
-        assert (
-            info.typename == 'ValueError' and
-            (
-                'extract.codes (line 3) - Status Code: 400 - Bad Request. {"message": "Invalid parameter sort_order. Expected input, longest, or shortest."} \n' in info.value.args[0]
-                or 'extract.codes (line 3) - Status Code: 400 - Bad Request. {"message": "Invalid parameter sort_order. Expected longest or shortest."} \n' in info.value.args[0]
-            )
         )
 
         
